@@ -4,7 +4,8 @@ import os, ssl, time, sqlite3, json, imaplib, smtplib, hashlib, secrets, sys, ge
 import threading, re, ipaddress, socket
 from pathlib import Path
 from contextlib import contextmanager, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 from email import policy, message_from_bytes
 from email.message import EmailMessage
@@ -228,7 +229,7 @@ def folder_label(raw):
             return match[0]
     return re.sub(r'&([A-Za-z0-9+,]*)-',decode,raw)
 
-def folders(m):
+def folders(m,allow_empty=False):
     result=[]
     for entry in checked(m.list()):
         if not entry:
@@ -247,7 +248,7 @@ def folders(m):
             continue
         value=raw.decode()
         result.append(dict(value=value,label=folder_label(value),junk=b'\\junk' in flags))
-    if not result:
+    if not result and not allow_empty:
         raise MailError('Kein auswählbarer Zielordner gefunden. IMAP-Freigabe prüfen.')
     return result
 
@@ -262,21 +263,97 @@ def probe(b,pw,verify=False,live=False):
                 raise MailError('Server unterstützt IMAP MOVE nicht. Simulation verwenden.')
         return items
 
+# INTERNALDATE is comparable across folders. Sequence numbers and UIDs are not.
+PREVIEW_QUERY = '(INTERNALDATE '+HEADER_QUERY[1:].replace('FROM SUBJECT','MESSAGE-ID FROM SUBJECT')
+MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+
+
+def preview_parts(m, sequence):
+    parts=checked(m.fetch(sequence,PREVIEW_QUERY))
+    for i,part in enumerate(parts):
+        if not isinstance(part,tuple):
+            continue
+        meta,raw=part
+        match=re.search(rb'INTERNALDATE\s+"([^"]+)"',meta,re.I)
+        # Some IMAP servers return INTERNALDATE after the header literal.
+        if not match and i+1<len(parts) and isinstance(parts[i+1],bytes):
+            match=re.search(rb'INTERNALDATE\s+"([^"]+)"',parts[i+1],re.I)
+        if not match:
+            raise MailError('Internes Nachrichtendatum fehlt.')
+        try:
+            when=parsedate_to_datetime(match[1].decode('ascii')).astimezone(timezone.utc)
+        except (ValueError,TypeError,OverflowError):
+            raise MailError('Internes Nachrichtendatum ungültig.')
+        msg=message_from_bytes(raw,policy=policy.default)
+        yield when,msg
+
+
+def trim(pool,limit):
+    if len(pool)>limit:
+        newest=sorted(pool,key=lambda k:pool[k][0],reverse=True)[:limit]
+        keep={k:pool[k] for k in newest}
+        pool.clear()
+        pool.update(keep)
+
+
+def collect_folder(m,folder,limit,pool):
+    total=int(checked(m.select(quote(folder),readonly=True))[0])
+    if not total:
+        return
+    label=folder_label(folder)
+    def take(sequence):
+        for when,msg in preview_parts(m,sequence):
+            mid=str(msg.get('Message-ID','')).strip()
+            key=mid if mid and mid!='<>' else object()
+            if key not in pool or pool[key][0]<when:
+                pool[key]=(when,label,msg)
+        trim(pool,limit)
+
+    # Seed with recent sequence numbers until we have enough distinct messages.
+    # An old mail moved here can have a higher sequence number than a new one.
+    end=total
+    while end and (end==total or len(pool)<limit):
+        start=max(1,end-limit+1)
+        take(f'{start}:{end}')
+        end=start-1
+    if not end:
+        return
+    cutoff=min(row[0] for row in pool.values())
+    # IMAP SINCE compares calendar days without time zones. Include the day before.
+    day=cutoff-timedelta(days=1)
+    since=f'{day.day:02}-{MONTHS[day.month-1]}-{day.year:04}'
+    candidates=(checked(m.search(None,f'1:{end}','SINCE',since))[0] or b'').split()
+    ids=[n.decode('ascii') for n in candidates if n.isdigit() and 1<=int(n)<=end]
+    for i in range(0,len(ids),100):
+        take(','.join(ids[i:i+100]))
+
+
 def simulate(m,b,cfg):
-    total=int(checked(m.select('INBOX',readonly=True))[0])
-    count=0
+    pool={}
+    warnings=[]
+    names=['INBOX',b.spam]
+    try:
+        names.extend(item['value'] for item in folders(m,allow_empty=True))
+    except imaplib.IMAP4.abort:
+        raise
+    except Exception as exc:
+        warnings.append('Ordnerliste nicht verfügbar · '+explain(exc))
+    scanned=0
+    for folder in dict.fromkeys(names):
+        try:
+            collect_folder(m,folder,cfg.sample,pool)
+            scanned+=1
+        except imaplib.IMAP4.abort:
+            raise
+        except Exception as exc:
+            warnings.append(folder_label(folder)+' · '+explain(exc))
     messages=[]
-    if total:
-        start=max(1,total-cfg.sample+1)
-        parts=checked(m.fetch(f'{start}:{total}',HEADER_QUERY))
-        for part in parts:
-            if not isinstance(part,tuple):
-                continue
-            msg=message_from_bytes(part[1],policy=policy.default)
-            count+=1
-            messages.append(dict(sender=str(msg.get('From','–'))[:160],subject=str(msg.get('Subject','–'))[:180],
-                                 **evaluate(cfg,b,msg)))
-    return dict(account=b.login,count=count,messages=messages[::-1],spam=sum(m['spam'] for m in messages))
+    for when,label,msg in sorted(pool.values(),key=lambda row:row[0],reverse=True)[:cfg.sample]:
+        messages.append(dict(sender=str(msg.get('From','–'))[:160],subject=str(msg.get('Subject','–'))[:180],
+                             folder=label,received=when.isoformat(),**evaluate(cfg,b,msg)))
+    return dict(account=b.login,count=len(messages),messages=messages,folders=scanned,warnings=warnings,
+                spam=sum(m['spam'] for m in messages))
+
 
 def daily(user,cfg,creds,now):
     day = now.date().isoformat()

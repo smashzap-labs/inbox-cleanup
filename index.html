@@ -26,7 +26,7 @@ dialog{max-width:min(580px,94vw);max-height:85vh;border:none;border-radius:18px;
 <div id="whitelist" class="panel"></div><div id="blacklist" class="panel"></div>
 <h3>Individuelle Regeln</h3><div id="rules"></div><button id="addrule">+ Regel</button>
 <h3>Feste Regeln</h3><p>Die Sensibilität steuert, wie stark ein Merkmal gewichtet wird. Bei variablen Regeln begrenzt „Max. Punkte“ den Beitrag.</p><div id="fixed"></div></section>
-<section id="trial"><h2>Simulation im Posteingang</h2><p>Prüft die neuesten Mails je Postfach mit den Regeln aus dem Formular. Der Test verändert weder Nachrichten noch Prüfstände. Der gespeicherte Hintergrundmodus läuft weiter.</p><div class="row"><div id="size"></div><button id="simulate">Jetzt simulieren</button></div><div id="results"></div></section>
+<section id="trial"><h2>Simulation über alle Ordner</h2><p>Die Anzahl gilt pro Postfach über alle lesbaren Ordner hinweg, einschließlich Spam, Papierkorb, Gesendet und Entwürfen. Kopien mit gleicher Message-ID zählen einmal. Der Test verändert weder Nachrichten noch Prüfstände. Der gespeicherte Hintergrundmodus läuft weiter.</p><div class="row"><div id="size"></div><button id="simulate">Jetzt simulieren</button></div><div id="results"></div></section>
 <section><h2>Tagesbericht</h2><p>Ist der SMTP-Login identisch mit der Absenderadresse, lass ihn leer. Bei Host Europe kannst du hier deinen Postfachnamen eintragen. SMTP über TLS · Port 465. Zum Deaktivieren Server leer lassen.</p><div id="report" class="row"></div></section>
 <section><h2>Konfiguration</h2><p>JSON enthält Adressen und Regeln. Privat aufbewahren. Beim Import werden eigene Einstellungen ersetzt und Zugangsdaten entfernt.</p><div class="row"><button id="backup">Gespeicherten Stand exportieren</button><button id="restore">Importieren</button></div><input type="file" id="file" accept=".json" style="display:none"></section>
 <footer><button id="save" class="primary">Änderungen speichern</button><output role="alert" id="note"></output></footer></div></main>
@@ -121,7 +121,7 @@ function resetBoxes(){
  $('results').replaceChildren()
 }
 async function refresh(){try{stats(await api('settings'))}catch(e){notice(e.message,true)}}
-$('simulate').onclick=()=>busy('Posteingänge werden gelesen …',async()=>{
+$('simulate').onclick=()=>busy('Postfachordner werden gelesen …',async()=>{
  const target=$('results')
  target.replaceChildren()
  const rows=await api('simulate',payload())
@@ -129,16 +129,19 @@ $('simulate').onclick=()=>busy('Posteingänge werden gelesen …',async()=>{
   const p=el(target,'div','','panel')
   el(p,'b',row.account)
   if(row.error){el(p,'p',row.error,'bad');continue}
-  el(p,'div',row.count+' geprüft · '+row.spam+' Spam · Für Details eine Mail wählen')
+  for(const warning of row.warnings)el(p,'div',warning,'bad')
+  el(p,'div',row.folders+' Ordner · '+row.count+' geprüft · '+row.spam+' Spam · Für Details eine Mail wählen')
   for(const hit of row.messages){
    const line=el(p,'button','','result')
-   el(line,'span',(hit.spam?'Spam':'Posteingang')+' · '+(hit.stop?'Direkt · '+hit.stop:hit.score+' P.')+' · ',hit.spam?'bad':'good')
+   el(line,'span',(hit.spam?'Spam':'Kein Spam')+' · '+(hit.stop?'Direkt · '+hit.stop:hit.score+' P.')+' · ',hit.spam?'bad':'good')
    el(line,'b',hit.subject)
    el(line,'div',hit.sender)
+   el(line,'div',originText(hit))
    line.onclick=()=>details(hit,row.account)
   }
  }
- notice('Simulation beendet. Keine Nachrichten verändert.')
+ const incomplete=rows.some(row=>row.error||row.warnings.length)
+ notice(incomplete?'Simulation unvollständig. Hinweise bei den Postfächern prüfen.':'Simulation beendet. Keine Nachrichten verändert.',incomplete)
  await refresh()
 })
 function toggle(p,obj,title){
@@ -207,14 +210,18 @@ function fixedRules(){
   if(hint)el(controls,'div',hint,'hint')
  }
 }
+function originText(hit){
+ return 'Ordner '+hit.folder+' · '+new Date(hit.received).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})
+}
 function details(hit,account){
  const p=$('detail')
  p.replaceChildren()
  const bar=el(p,'div','','row')
- el(bar,'b',hit.spam?'Spam':'Posteingang',hit.spam?'bad':'good')
+ el(bar,'b',hit.spam?'Spam':'Kein Spam',hit.spam?'bad':'good')
  btn(bar,'Schließen',()=>$('inspection').close())
  el(p,'h2',hit.subject)
  el(p,'p',hit.sender+' · Postfach '+account)
+ el(p,'p',originText(hit))
  for(const t of hit.trace){
   const line=el(p,'div','','hit'),heading=el(line,'div','','row')
   el(heading,'b',t.name)

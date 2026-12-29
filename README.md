@@ -1,4 +1,4 @@
-# inbox-cleanup · MailGuard 0.3 Alpha
+# inbox-cleanup · MailGuard 0.4 Alpha
 
 connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
 
@@ -9,7 +9,7 @@ connects via imap to e-mail servers and puts spam mails into spam folder based o
 - Ein Prozess mit FastAPI, statischem HTML und JavaScript, SQLite und Hintergrundprüfung. Nur eine Instanz mit einem Worker starten.
 - Getrennte Anmeldungen, Regeln, Postfächer und Tagesberichte. Nur der NAS-Administrator legt lokale Konten an. Alle Nutzer müssen vertrauenswürdig sein, da sie die Zielserver angeben. Kein öffentlicher Betrieb.
 - Zehn Minuten Pause zwischen Prüfrunden. Beim ersten erfolgreichen Zugriff und nach Wechsel von UIDVALIDITY beginnt die Beobachtung ab der nächsten UID. Nachrichten, die davor eintreffen, bleiben außen vor. Die automatische Simulation verbraucht Prüfstände wie der Live-Betrieb. Die manuelle Simulation arbeitet unabhängig davon.
-- Ausschließlich INBOX wird gefiltert, auch neue bereits gelesene Mails. Ein erneutes Verschieben in INBOX kann eine neue UID erzeugen. Vor der Rückholung die Regel ändern. Keine Löschfunktion. Der Provider kann Spam automatisch löschen.
+- Automatisch wird ausschließlich INBOX gefiltert, auch neue bereits gelesene Mails. Ein erneutes Verschieben in INBOX kann eine neue UID erzeugen. Vor der Rückholung die Regel ändern. Keine Löschfunktion. Der Provider kann Spam automatisch löschen.
 - Regeln vergleichen Kopfzeilen einschließlich Anzeigenamen ohne Beachtung der Großschreibung. Absender sind fälschbar. Bei „alle“ gilt UND, bei „eine“ ODER. Punkte summieren sich, „Erlauben“ und „Spam“ entscheiden sofort. Ohne passende Regeln wird nichts verschoben. Der letzte Treffer pro Konto erscheint mit UID und Regelnamen.
 - Ab der eingestellten Stunde in Europe/Berlin je Nutzer eine Textmail mit Absender und Betreff aus allen eingestellten Spamordnern. Auch direkt vom Provider aussortierte Nachrichten werden erfasst. Kein Lesen von Anhängen oder Nachrichtentexten. Der Spamordner wird beim Start initialisiert, anschließend beim Bericht nur lesend abgefragt. In derselben Runde neu verschobene Treffer erscheinen im nächsten Bericht. Simulation unterbindet Verschieben, aber nicht den Versand.
 - Bei SMTP-Fehler erneuter Versuch im nächsten Durchlauf. Fehlende Konten werden bei Teilfehlern im Bericht genannt. Deren Nachrichten werden nach erfolgreicher Wiederverbindung im nächsten fälligen Bericht nachgeholt. Bei Abbruch direkt nach Versand sind Duplikate möglich.
@@ -48,8 +48,14 @@ Die 22 individuellen Regeln sind bewusst streng. Beispielsweise reichen .shop od
 
 1. Unter Postfächer Server, Login und Kennwort eintragen. „Verbindung testen & übernehmen“ prüft den IMAP-Zugriff und lädt die Ordner. MailGuard schlägt den vom Server markierten Junk-Ordner oder einen Ordner namens Spam oder Junk vor. Ziel prüfen und im Dropdown auswählen.
 2. Beim Speichern werden neue und geänderte Zugänge sowie ihr Zielordner erneut geprüft. Bei einem Fehler bleibt die vorherige Konfiguration aktiv. Über „Bearbeiten“ die gesperrten Zugangsdaten ändern. „Ordner aktualisieren“ erneuert die lokal zwischengespeicherte Liste. Bei Server- oder Loginwechsel ist ein neues Kennwort erforderlich.
-3. Im Modus Simulation unter „Simulation im Posteingang“ 1 bis 500 Nachrichten je Konto wählen (Standard 50). „Jetzt simulieren“ prüft die neuesten Nachrichten in IMAP-Reihenfolge mit den aktuellen Formularregeln, auch vor dem Speichern. Alle Nachrichten erscheinen mit Ergebnis. Ein Klick zeigt Treffer, Einzelpunkte, Zwischensummen, offene Prüfungen und die abschließende Entscheidung. Der manuelle Durchlauf ändert keine Lesemarkierungen, verschiebt nichts und versendet keinen Bericht. Der gespeicherte Hintergrundmodus läuft weiter. Um Live-Verschiebungen zu stoppen, zuerst Simulation speichern.
+3. Unter „Simulation über alle Ordner“ 1 bis 500 Nachrichten je Konto wählen (Standard 50). „Jetzt simulieren“ prüft die neuesten Nachrichten aus allen lesbaren IMAP-Ordnern zusammen mit den aktuellen Formularregeln, auch vor dem Speichern. Alle Nachrichten erscheinen mit Ergebnis. Ein Klick zeigt Treffer, Einzelpunkte, Zwischensummen, offene Prüfungen und die abschließende Entscheidung. Der manuelle Durchlauf ändert keine Lesemarkierungen, verschiebt nichts und versendet keinen Bericht. Der gespeicherte Hintergrundmodus läuft weiter. Um Live-Verschiebungen zu stoppen, zuerst Simulation speichern.
 4. Zum dauerhaften Übernehmen der Anzahl „Änderungen speichern“ wählen. Fehler je Konto stehen unter „Letzte Prüfung“. Die Ansicht mit „Aktualisieren“ neu laden.
+
+### Auswahl der Nachrichten
+
+Die manuelle Simulation berücksichtigt auch Spam, Papierkorb, Archiv, Gesendet, Entwürfe und eigene Unterordner, sofern sie über IMAP sichtbar sind. Das Limit gilt für das gesamte Postfach. So liefert ein Konto mit leerem Posteingang weiterhin Ergebnisse. Pro Konto erscheint bei identischer Message-ID nur die neueste Kopie. Ohne Message-ID bleiben Nachrichten separat. Sortiert wird nach dem internen IMAP-Datum (INTERNALDATE), das beim Import oder Verschieben vom ursprünglichen Versanddatum abweichen kann.
+
+Die Anwendung liest nur Kopfzeilen und Datumsangaben. Für die Auswahl kann sie mehr Nachrichten abrufen als anschließend bewertet werden. Viele Ordner können den Test verlängern. Bei einem nicht lesbaren Ordner erscheint ein Hinweis. „Spam“ und „Kein Spam“ zeigen die Regelentscheidung. Der tatsächliche Ordner steht darunter. Der Hintergrunddienst prüft weiterhin nur neue Eingänge und liest Spam für den Tagesbericht.
 
 ## Windows · Docker Desktop
 

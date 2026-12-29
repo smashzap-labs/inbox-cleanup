@@ -99,28 +99,46 @@ class Tests(unittest.TestCase):
             client.post('/logout')
             assert client.get('/settings').status_code==401
     def test_history(self):
-        from unittest.mock import Mock
-        m=Mock()
-        m.select.return_value=('OK',[b'70'])
-        m.fetch.return_value=('OK',[(b'',b'Subject: Offer\r\n\r\n'),b')',(b'',b'Subject: News\r\n\r\n')])
+        m=PreviewServer({'INBOX':[], 'Junk':[('Offer',10,'a')], 'Trash':[('News',12,'b')],
+                         'Archive':[('Copy',12,'b'),('Old',9,'c')]})
         self.assertEqual(self.cfg.sample,50)
+        self.cfg.sample=2
         with patch.object(a,'advance') as advance:
             result=a.simulate(m,self.b,self.cfg)
             advance.assert_not_called()
-        m.select.assert_called_once_with('INBOX',readonly=True)
-        self.assertEqual(m.fetch.call_args.args[0],'21:70')
-        self.assertIn('BODY.PEEK',m.fetch.call_args.args[1])
+        self.assertEqual(result['warnings'],[])
+        self.assertEqual(result['folders'],4)
         self.assertEqual(result['count'],2)
+        self.assertEqual([x['folder'] for x in result['messages']],['Trash','Junk'])
         self.assertEqual(result['messages'][1]['trace'][0]['name'],'Test')
         self.assertFalse(result['messages'][0]['spam'])
         self.assertEqual(result['spam'],1)
+
+    def test_out_of_order_and_missing_ids(self):
         self.cfg.sample=2
-        a.simulate(m,self.b,self.cfg)
-        self.assertEqual(m.fetch.call_args.args[0],'69:70')
-        m.select.return_value=('OK',[b'0'])
+        m=PreviewServer({'INBOX':[('Newest',28,''),('Old',1,''),('Older',2,'')],
+                         'Junk':[], 'Projects/2026':[('Second',27,'')]})
+        result=a.simulate(m,self.b,self.cfg)
+        self.assertEqual(result['warnings'],[])
+        self.assertEqual([x['subject'] for x in result['messages']],['Newest','Second'])
+        self.assertEqual(m.searches,1)
+
+    def test_preview_partial_and_empty(self):
+        m=PreviewServer({'INBOX':[], 'Junk':[], 'Trash':[]})
         self.assertEqual(a.simulate(m,self.b,self.cfg)['count'],0)
-        self.assertEqual(m.fetch.call_count,2)
-        m.uid.assert_not_called()
+        m.data['Junk']=None
+        m.data['Trash']=[('Hello',23,'c')]
+        result=a.simulate(m,self.b,self.cfg)
+        self.assertIn('Junk',result['warnings'][0])
+        self.assertEqual(result['messages'][0]['folder'],'Trash')
+
+    def test_preview_internaldate_offset(self):
+        from unittest.mock import Mock
+        m=Mock()
+        m.fetch.return_value=('OK',[(b'1 (BODY[] {2}',b'From: a@example.invalid'),
+                                   b' INTERNALDATE " 1-Jan-2026 00:12:34 +0100")'])
+        when,_=next(a.preview_parts(m,'1'))
+        self.assertEqual(when.isoformat(),'2025-12-31T23:12:34+00:00')
 
     def test_folders(self):
         from unittest.mock import Mock
@@ -342,3 +360,39 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(result['spam'],points>=3)
             cfg.fixed['hosteurope'].enabled=False
             self.assertEqual(a.evaluate(cfg,box,mail)['score'],0)
+
+class PreviewServer:
+    def __init__(self,data):
+        self.data=data
+        self.searches=0
+
+    def list(self):
+        return 'OK',[f'() "/" "{name}"'.encode() for name in self.data]
+
+    def select(self,name,readonly):
+        assert readonly
+        self.rows=self.data[name.strip('"')]
+        if self.rows is None:
+            return 'NO',[None]
+        return 'OK',[str(len(self.rows)).encode()]
+
+    def search(self,charset,scope,term,date):
+        assert term=='SINCE'
+        self.searches+=1
+        return 'OK',[b' '.join(str(i).encode() for i in range(1,int(scope.split(':')[1])+1))]
+
+    def fetch(self,sequence,query):
+        assert 'BODY.PEEK' in query and 'MESSAGE-ID' in query and 'INTERNALDATE' in query
+        if ':' in sequence:
+            start,end=map(int,sequence.split(':'))
+            ids=range(start,end+1)
+        else:
+            ids=map(int,sequence.split(','))
+        parts=[]
+        for i in ids:
+            subject,day,mid=self.rows[i-1]
+            header=f'From: a@example.invalid\r\nSubject: {subject}\r\n'
+            if mid:
+                header+=f'Message-ID: <{mid}@example.invalid>\r\n'
+            parts.append((f'{i} (INTERNALDATE "{day:02}-Jan-2026 12:00:00 +0000"'.encode(),header.encode()))
+        return 'OK',parts
