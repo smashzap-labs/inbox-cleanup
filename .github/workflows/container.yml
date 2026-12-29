@@ -39,7 +39,7 @@ jobs:
             --cap-drop ALL --security-opt no-new-privileges:true \
             -v smoke-state:/data -p 127.0.0.1:8098:8098 mailguard:test
           trap 'docker logs smoke; docker rm -f smoke; docker volume rm smoke-state' EXIT
-          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8098/ -o /tmp/home.html
+          curl --retry 20 --retry-all-errors --max-time 4 --retry-delay 2 -fsS http://127.0.0.1:8098/ -o /tmp/home.html
           grep -q MailGuard /tmp/home.html
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
