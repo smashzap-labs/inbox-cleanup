@@ -1,3 +1,5 @@
+import base64
+from pydantic import ValidationError
 import os, ssl, time, sqlite3, json, imaplib, smtplib, hashlib, secrets, sys, getpass
 import threading, re, ipaddress, socket
 from pathlib import Path
@@ -34,6 +36,7 @@ with db() as c:
     c.executescript("""
     CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt BLOB, hash BLOB, config TEXT, creds BLOB);
     CREATE TABLE IF NOT EXISTS cursors(owner TEXT, folder TEXT, epoch TEXT, last INTEGER, PRIMARY KEY(owner,folder));
+    CREATE TABLE IF NOT EXISTS folder_cache(owner TEXT, account TEXT, items TEXT, PRIMARY KEY(owner,account));
     CREATE TABLE IF NOT EXISTS status(owner TEXT, item TEXT, info TEXT, PRIMARY KEY(owner,item));
     """)
 
@@ -48,7 +51,7 @@ class Box(Model):
     @model_validator(mode='after')
     def target(self):
         if self.spam.upper() == 'INBOX':
-            raise ValueError('Spamziel')
+            raise ValueError('Spamordner darf nicht INBOX sein.')
         return self
 
 class Condition(Model):
@@ -67,6 +70,7 @@ class Rule(Model):
 class Config(Model):
     version: Literal[1] = 1
     simulation: bool = True
+    sample: int = Field(default=50,ge=1,le=500)
     boxes: list[Box] = Field(default_factory=list,max_length=20)
     rules: list[Rule] = []
     threshold: int = Field(default=50,ge=1,le=500)
@@ -78,9 +82,10 @@ class Config(Model):
     @model_validator(mode='after')
     def check(self):
         if len(set(b.login for b in self.boxes)) != len(self.boxes):
-            raise ValueError('Doppelt')
-        if self.smtp and not all(re.fullmatch(r'[\w.+%-]+@[\w.-]+',s) for s in (self.sender,self.recipient)):
-            raise ValueError('Adresse')
+            raise ValueError('Postfächer – jeder Login darf nur einmal vorkommen.')
+        for label,address in [('Absender',self.sender),('Empfänger',self.recipient)]:
+            if self.smtp and not re.fullmatch(r'[\w.+%-]+@[\w.-]+',address):
+                raise ValueError(f'Tagesbericht – gültige E-Mail-Adresse für {label} eingeben.')
         return self
 
 def decide(cfg, box, msg):
@@ -105,7 +110,7 @@ def status(user,item,info):
 
 def check_host(host):
     if any(not ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host,0)):
-        raise ValueError('Server')
+        raise MailError('Nur öffentliche Mailserver werden unterstützt.')
 
 def checked(pair):
     if pair[0] != 'OK':
@@ -148,7 +153,7 @@ def scan(m,user,b,cfg,report=False):
         if spam:
             if not cfg.simulation:
                 if 'MOVE' not in m.capabilities:
-                    raise RuntimeError('MOVE')
+                    raise MailError('Server unterstützt IMAP MOVE nicht.')
                 checked(m.uid('MOVE',uid,quote(b.spam)))
             hits += 1
             status(user,'Treffer '+b.login, ('Simulation' if cfg.simulation else 'Spam')+
@@ -158,6 +163,114 @@ def scan(m,user,b,cfg,report=False):
 
 def password_key(b):
     return json.dumps([b.host,b.login])
+
+class MailError(Exception):
+    pass
+
+def explain(exc):
+    if isinstance(exc, MailError):
+        return str(exc)
+    if isinstance(exc, socket.gaierror):
+        return 'Servername nicht auflösbar. Hostname und DNS prüfen.'
+    if isinstance(exc, TimeoutError):
+        return 'Zeitüberschreitung. Server und Firewall prüfen.'
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return 'TLS-Zertifikat ungültig. Servername und Zertifikat prüfen.'
+    if isinstance(exc, ssl.SSLError):
+        return 'TLS-Verbindung fehlgeschlagen.'
+    if isinstance(exc, ConnectionRefusedError):
+        return 'Server lehnt die Verbindung ab. Port und Firewall prüfen.'
+    if isinstance(exc, imaplib.IMAP4.abort):
+        return 'IMAP-Verbindung abgebrochen.'
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return 'SMTP-Anmeldung abgelehnt. Login und Passwort prüfen.'
+    if isinstance(exc, smtplib.SMTPException):
+        return 'SMTP-Versand fehlgeschlagen. Absender und Empfänger prüfen.'
+    if isinstance(exc, OSError):
+        return 'Server nicht erreichbar. Netzwerk prüfen.'
+    if isinstance(exc, KeyError):
+        return 'Passwort fehlt. Zugang bearbeiten.'
+    if isinstance(exc, (imaplib.IMAP4.error,RuntimeError)):
+        return 'IMAP-Befehl fehlgeschlagen. Ordner und Berechtigungen prüfen.'
+    return 'Prüfung fehlgeschlagen ('+type(exc).__name__+').'
+
+@contextmanager
+def connection(b,pw):
+    if not pw:
+        raise MailError('Passwort fehlt. Zugang bearbeiten.')
+    check_host(b.host)
+    with imaplib.IMAP4_SSL(b.host,993,ssl_context=ssl.create_default_context(),timeout=20) as m:
+        try:
+            m.login(b.login,pw)
+        except imaplib.IMAP4.abort:
+            raise
+        except imaplib.IMAP4.error:
+            raise MailError('IMAP-Anmeldung abgelehnt. Login, Passwort und IMAP-Freigabe prüfen.')
+        m.capabilities=tuple(x.decode().upper() for x in checked(m.capability())[0].split())
+        yield m
+
+def folder_label(raw):
+    # IMAP modified UTF-7. Keep the original value for SELECT and MOVE.
+    def decode(match):
+        part=match[1]
+        if not part:
+            return '&'
+        try:
+            return base64.b64decode(part.replace(',','/')+'===').decode('utf-16-be')
+        except ValueError:
+            return match[0]
+    return re.sub(r'&([A-Za-z0-9+,]*)-',decode,raw)
+
+def folders(m):
+    result=[]
+    for entry in checked(m.list()):
+        if not entry:
+            continue
+        header=entry[0] if isinstance(entry,tuple) else entry
+        match=re.fullmatch(rb'\(([^)]*)\)\s+(?:NIL|"(?:\\.|[^"])*")\s+(.+)',header,re.I)
+        if not match:
+            continue
+        flags=match[1].lower().split()
+        if b'\\noselect' in flags or b'\\nonexistent' in flags:
+            continue
+        raw=entry[1] if isinstance(entry,tuple) else match[2]
+        if not isinstance(entry,tuple) and raw.startswith(b'"'):
+            raw=re.sub(rb'\\(.)',rb'\1',raw[1:-1])
+        if not re.fullmatch(rb'[ -~]{1,256}',raw) or raw.upper()==b'INBOX':
+            continue
+        value=raw.decode()
+        result.append(dict(value=value,label=folder_label(value),junk=b'\\junk' in flags))
+    if not result:
+        raise MailError('Kein auswählbarer Zielordner gefunden. IMAP-Freigabe prüfen.')
+    return result
+
+def probe(b,pw,verify=False,live=False):
+    with connection(b,pw) as m:
+        checked(m.select('INBOX',readonly=True))
+        items=folders(m)
+        if verify:
+            if b.spam not in {x['value'] for x in items} or m.select(quote(b.spam),readonly=True)[0]!='OK':
+                raise MailError('Spamordner nicht verfügbar. Ordnerliste aktualisieren.')
+            if live and 'MOVE' not in m.capabilities:
+                raise MailError('Server unterstützt IMAP MOVE nicht. Simulation verwenden.')
+        return items
+
+def simulate(m,b,cfg):
+    total=int(checked(m.select('INBOX',readonly=True))[0])
+    count=0
+    hits=[]
+    if total:
+        start=max(1,total-cfg.sample+1)
+        parts=checked(m.fetch(f'{start}:{total}','(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID)])'))
+        for part in parts:
+            if not isinstance(part,tuple):
+                continue
+            msg=message_from_bytes(part[1],policy=policy.default)
+            count+=1
+            spam,reasons=decide(cfg,b,msg)
+            if spam:
+                hits.append(dict(sender=str(msg.get('From','–'))[:160],subject=str(msg.get('Subject','–'))[:180],rules=reasons))
+    return dict(account=b.login,count=count,hits=hits[::-1])
 
 def daily(user,cfg,creds,now):
     day = now.date().isoformat()
@@ -169,10 +282,7 @@ def daily(user,cfg,creds,now):
         stamp = now.strftime('%d.%m. %H:%M')+' · '
         try:
             pw = creds[password_key(b)]
-            check_host(b.host)
-            with imaplib.IMAP4_SSL(b.host,993,ssl_context=ssl.create_default_context(),timeout=20) as m:
-                m.login(b.login,pw)
-                m.capabilities = tuple(x.decode().upper() for x in checked(m.capability())[0].split())
+            with connection(b,pw) as m:
                 if cfg.smtp:
                     # Establish the spam baseline before the first live MOVE.
                     ident = json.dumps([b.host,b.login,b.spam])
@@ -188,7 +298,7 @@ def daily(user,cfg,creds,now):
                 status(user,b.login,stamp+info)
         except Exception as exc:
             failures.append(b.login)
-            status(user,b.login,stamp+'Prüfung fehlgeschlagen · '+type(exc).__name__)
+            status(user,b.login,stamp+'Fehler · '+b.host+' · '+explain(exc))
     if due:
         if failures:
             chunks.append('Unvollständig. Prüfung fehlgeschlagen für '+', '.join(failures))
@@ -222,7 +332,7 @@ def worker(stop):
                         conf,blob = c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
                     daily(u,Config.model_validate_json(conf),json.loads(cipher.decrypt(blob)),datetime.now(ZoneInfo('Europe/Berlin')))
                 except Exception as e:
-                    status(u,'Versand','Fehler · '+type(e).__name__)
+                    status(u,'Versand','Fehler · '+explain(e))
         stop.wait(600)
 
 @asynccontextmanager
@@ -286,42 +396,133 @@ def settings(req:Request):
     u=owner(req)
     with db() as c:
         conf,blob=c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
+        lists=dict(c.execute("SELECT account,items FROM folder_cache WHERE owner=?",(u,)))
         stats=dict(c.execute('SELECT item,info FROM status WHERE owner=?',(u,)))
     cfg=Config.model_validate_json(conf)
     creds=json.loads(cipher.decrypt(blob))
     return dict(name=u,config=cfg.model_dump(),status=stats,
+                folders=[json.loads(lists.get(password_key(b),"[]")) for b in cfg.boxes],
                 ready=[password_key(b) in creds for b in cfg.boxes],smtp='smtp' in creds)
 
-def update(u,data):
-    cfg=Config.model_validate(data['config'])
-    with lock(u),db() as c:
+def validate(model,raw):
+    try:
+        return model.model_validate(raw)
+    except ValidationError as exc:
+        names={'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
+               'login':'Login','host':'IMAP-Server','spam':'Spamordner','name':'Name','hour':'Versandstunde',
+               'sample':'Anzahl der Testmails','threshold':'Spam-Schwelle','points':'Punkte',
+               'smtp':'SMTP-Server','sender':'Absender','recipient':'Empfänger','account':'Postfach'}
+        errors=[]
+        for err in exc.errors(include_input=False)[:8]:
+            path=' '.join(str(x+1) if isinstance(x,int) else names.get(x,x) for x in err['loc'])
+            kind=err['type']
+            msg={'missing':'Angabe fehlt','string_too_short':'Bitte ausfüllen',
+                 'string_pattern_mismatch':'Format ungültig','extra_forbidden':'Unbekanntes Feld',
+                 'too_short':'Mindestens ein Eintrag erforderlich','too_long':'Zu viele Einträge',
+                 'int_from_float':'Ganze Zahl eingeben','string_too_long':'Eingabe zu lang'}.get(kind,'Ungültige Eingabe')
+            if kind=='value_error':
+                msg=str(err['ctx']['error'])
+            if kind in ('greater_than_equal','less_than_equal'):
+                msg=('Mindestens ' if kind.startswith('greater') else 'Höchstens ')+str(next(iter(err['ctx'].values())))
+            errors.append((path or 'Konfiguration')+' – '+msg)
+        raise HTTPException(422,'\n'.join(errors))
+
+def previous(u):
+    with db() as c:
         conf,blob=c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
-        old=Config.model_validate_json(conf)
-        prev=json.loads(cipher.decrypt(blob))
-        creds={}
-        if data.get('restore'):
+    return Config.model_validate_json(conf),json.loads(cipher.decrypt(blob))
+
+def report_error(u,b,exc):
+    message=f'{b.host} · {explain(exc)}'
+    status(u,b.login,datetime.now(ZoneInfo('Europe/Berlin')).strftime('%d.%m. %H:%M')+' · Fehler · '+message)
+    return message
+
+@app.post('/folders')
+def list_folders(req:Request,data:dict):
+    u=owner(req)
+    b=validate(Box,dict(host=data.get('host',''),login=data.get('login',''),spam='Spam'))
+    pw=data.get('password') or previous(u)[1].get(password_key(b))
+    try:
+        items=probe(b,pw)
+        if not data.get('password'):
+            with db() as c:
+                c.execute('REPLACE INTO folder_cache VALUES(?,?,?)',(u,password_key(b),json.dumps(items)))
+        return items
+    except Exception as exc:
+        raise HTTPException(400,report_error(u,b,exc))
+
+@app.post('/simulate')
+def preview(req:Request,data:dict):
+    u=owner(req)
+    cfg=validate(Config,data.get('config'))
+    if not cfg.simulation or not cfg.boxes:
+        raise HTTPException(400,'Simulation auswählen und mindestens ein Postfach einrichten.')
+    prev={} if data.get('restore') else previous(u)[1]
+    result=[]
+    for b,pw in zip(cfg.boxes,passwords(data,cfg)):
+        try:
+            with connection(b,pw or prev.get(password_key(b))) as m:
+                result.append(simulate(m,b,cfg))
+        except Exception as exc:
+            result.append(dict(account=b.login,error=report_error(u,b,exc)))
+    return result
+
+def passwords(data,cfg):
+    items=data.get('passwords',[])
+    if not isinstance(items,list) or len(items)!=len(cfg.boxes) or not all(isinstance(v,str) for v in items):
+        raise HTTPException(400,'Passwortfelder der Postfächer prüfen.')
+    return items
+
+@app.post('/import')
+def draft(req:Request,data:dict):
+    owner(req)
+    cfg=validate(Config,data)
+    cfg.simulation=True
+    return cfg
+
+def update(u,data):
+    cfg=validate(Config,data.get('config'))
+    restore=data.get('restore')
+    with lock(u):
+        old,prev=previous(u)
+        if restore:
             cfg.simulation=True
-            c.execute('DELETE FROM cursors WHERE owner=?',(u,))
-            c.execute('DELETE FROM status WHERE owner=?',(u,))
-        else:
-            for i,b in enumerate(cfg.boxes):
-                k=password_key(b)
-                pw=data['passwords'][i] or prev.get(k)
-                if pw:
-                    creds[k]=pw
+            prev={}
+        creds={}
+        fresh={}
+        for i,(b,entered) in enumerate(zip(cfg.boxes,passwords(data,cfg)),1):
+            k=password_key(b)
+            pw=entered or prev.get(k)
+            if not pw or entered or b not in old.boxes or (old.simulation and not cfg.simulation):
+                try:
+                    fresh[k]=probe(b,pw,verify=True,live=not cfg.simulation)
+                except Exception as exc:
+                    raise HTTPException(400,f'Postfach {i} ({b.login}) – '+report_error(u,b,exc))
+            creds[k]=pw
+        if cfg.smtp:
             same=(old.smtp,old.sender)==(cfg.smtp,cfg.sender)
             pw=data.get('smtpPassword') or (same and prev.get('smtp'))
-            if cfg.smtp and pw:
-                creds['smtp']=pw
-        c.execute('UPDATE users SET config=?,creds=? WHERE name=?',
-                  (cfg.model_dump_json(),cipher.encrypt(json.dumps(creds).encode()),u))
+            if not pw:
+                raise HTTPException(400,'Tagesbericht – SMTP-Passwort fehlt.')
+            creds['smtp']=pw
+        with db() as c:
+            if restore:
+                c.execute('DELETE FROM cursors WHERE owner=?',(u,))
+                c.execute('DELETE FROM status WHERE owner=?',(u,))
+            for (account,) in c.execute('SELECT account FROM folder_cache WHERE owner=?',(u,)).fetchall():
+                if account not in creds:
+                    c.execute('DELETE FROM folder_cache WHERE owner=? AND account=?',(u,account))
+            for k,items in fresh.items():
+                c.execute('REPLACE INTO folder_cache VALUES(?,?,?)',(u,k,json.dumps(items)))
+            c.execute('UPDATE users SET config=?,creds=? WHERE name=?',
+                      (cfg.model_dump_json(),cipher.encrypt(json.dumps(creds).encode()),u))
 
 @app.post('/settings')
 def save(req:Request,data:dict):
     try:
         update(owner(req),data)
-    except (ValueError,TypeError,KeyError,IndexError):
-        raise HTTPException(400)
+    except sqlite3.Error:
+        raise HTTPException(503,'Datenbank nicht beschreibbar. Speicherplatz und Volume-Berechtigungen prüfen.')
     return {}
 
 if __name__=='__main__':

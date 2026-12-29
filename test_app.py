@@ -49,7 +49,8 @@ class Tests(unittest.TestCase):
         self.m.end=5
         a.scan(self.m,'two',self.b,self.cfg)
         self.assertEqual(self.m.moves,[(b'5','"Junk"')])
-    def test_restore(self):
+    @patch.object(a,'probe',return_value=[dict(label='Junk',value='Junk',junk=True)])
+    def test_restore(self,probe):
         with a.db() as c:
             c.execute("INSERT INTO users VALUES('test',NULL,NULL,?,?)",(self.cfg.model_dump_json(),a.cipher.encrypt(b'{}')))
         self.cfg.simulation=False
@@ -58,11 +59,13 @@ class Tests(unittest.TestCase):
             conf,blob=c.execute("SELECT config,creds FROM users WHERE name='test'").fetchone()
         self.assertNotIn('dummy',conf)
         self.assertIn(b'dummy',a.cipher.decrypt(blob))
-        a.update('test',dict(config=json.loads(conf),restore=True))
+        with self.assertRaises(a.HTTPException):
+            a.update('test',dict(config=json.loads(conf),restore=True,passwords=[]))
+        a.update('test',dict(config=json.loads(conf),restore=True,passwords=['new']))
         with a.db() as c:
             conf,blob=c.execute("SELECT config,creds FROM users WHERE name='test'").fetchone()
         self.assertTrue(json.loads(conf)['simulation'])
-        self.assertEqual(a.cipher.decrypt(blob),b'{}')
+        self.assertEqual(json.loads(a.cipher.decrypt(blob)),{a.password_key(self.b):'new'})
     def test_report_retry(self):
         self.cfg.smtp='smtp.example.invalid'
         self.cfg.sender=self.cfg.recipient='test@example.invalid'
@@ -79,7 +82,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(send.call_count,2)
             self.assertIn('Offer',send.call_args.args[0].get_content())
             self.assertFalse(self.m.moves)
-    def test_isolation(self):
+    @patch.object(a,'probe',return_value=[dict(label='Junk',value='Junk',junk=True)])
+    def test_isolation(self,probe):
         from fastapi.testclient import TestClient
         client=TestClient(a.app,base_url='https://localhost',headers={'X-MailGuard':'1'})
         assert client.get('/settings').status_code==401
@@ -91,5 +95,84 @@ class Tests(unittest.TestCase):
             assert client.get('/settings').json()['config']['boxes']==[]
             assert client.post('/settings',json={'config':self.cfg.model_dump(),'passwords':['dummy']}).status_code==200
             assert 'dummy' not in client.get('/settings').text
+            assert client.get('/settings').json()['folders'][0][0]['value']=='Junk'
             client.post('/logout')
             assert client.get('/settings').status_code==401
+    def test_history(self):
+        from unittest.mock import Mock
+        m=Mock()
+        m.select.return_value=('OK',[b'70'])
+        m.fetch.return_value=('OK',[(b'',b'Subject: Offer\r\n\r\n'),b')',(b'',b'Subject: News\r\n\r\n')])
+        self.assertEqual(self.cfg.sample,50)
+        with patch.object(a,'advance') as advance:
+            result=a.simulate(m,self.b,self.cfg)
+            advance.assert_not_called()
+        m.select.assert_called_once_with('INBOX',readonly=True)
+        self.assertEqual(m.fetch.call_args.args[0],'21:70')
+        self.assertIn('BODY.PEEK',m.fetch.call_args.args[1])
+        self.assertEqual(result['count'],2)
+        self.assertEqual(result['hits'][0]['rules'],['Test'])
+        self.cfg.sample=2
+        a.simulate(m,self.b,self.cfg)
+        self.assertEqual(m.fetch.call_args.args[0],'69:70')
+        m.select.return_value=('OK',[b'0'])
+        self.assertEqual(a.simulate(m,self.b,self.cfg)['count'],0)
+        self.assertEqual(m.fetch.call_count,2)
+        m.uid.assert_not_called()
+
+    def test_folders(self):
+        from unittest.mock import Mock
+        m=Mock()
+        m.list.return_value=('OK',[b'() "/" INBOX',b'(\\Noselect) "/" parent',
+                b'(\\Junk) "/" "[Gmail]/Spam"',b'() NIL "B&APw-ro"',(b'() "/" {6}',b'My Box')])
+        items=a.folders(m)
+        self.assertEqual([x['label'] for x in items],['[Gmail]/Spam','Büro','My Box'])
+        self.assertTrue(items[0]['junk'])
+        self.assertEqual(items[1]['value'],'B&APw-ro')
+
+    def test_failure_atomic(self):
+        with a.db() as c:
+            c.execute("INSERT INTO users VALUES('fail',NULL,NULL,?,?)",(a.Config().model_dump_json(),a.cipher.encrypt(b'{}')))
+        with patch.object(a,'check_host',side_effect=a.socket.gaierror()):
+            with self.assertRaises(a.HTTPException) as err:
+                a.update('fail',dict(config=self.cfg.model_dump(),passwords=['dummy']))
+        self.assertIn('Postfach 1',err.exception.detail)
+        self.assertIn('DNS',err.exception.detail)
+        self.assertEqual(a.previous('fail'),(a.Config(),{}))
+        with a.db() as c:
+            self.assertIn('DNS',c.execute("SELECT info FROM status WHERE owner='fail'").fetchone()[0])
+
+    def test_diagnostics(self):
+        for data,expected in [({'sample':0},'Mindestens 1'),({'sample':501},'Höchstens 500'),
+                              ({'rules':[{'name':''}]},'Regel 1 Name'),({'smtp':'smtp.example.invalid'},'Absender')]:
+            with self.assertRaises(a.HTTPException) as err:
+                a.validate(a.Config,data)
+            self.assertIn(expected,err.exception.detail)
+        with patch.object(a,'check_host',side_effect=TimeoutError()):
+            a.daily('offline',self.cfg,{a.password_key(self.b):'dummy'},datetime.now())
+        with a.db() as c:
+            info=c.execute("SELECT info FROM status WHERE owner='offline'").fetchone()[0]
+        self.assertIn('Zeitüberschreitung',info)
+        self.assertNotIn('dummy',info)
+
+    def test_api_roundtrip(self):
+        from fastapi.testclient import TestClient
+        client=TestClient(a.app,base_url='https://localhost',headers={'X-MailGuard':'1'})
+        with a.db() as c:
+            c.execute('INSERT INTO users VALUES(?,?,?,?,?)',('api',b'salt',a.digest('dummy',b'salt'),
+                      a.Config().model_dump_json(),a.cipher.encrypt(b'{}')))
+        client.post('/login',json={'name':'api','password':'dummy'})
+        self.m.list=lambda:('OK',[b'(\\Junk) "/" Junk'])
+        self.m.select=lambda name,readonly:('OK',[b'0'])
+        data=dict(config=self.cfg.model_dump(),passwords=['dummy'])
+        with patch.object(a,'check_host'),patch.object(a.imaplib,'IMAP4_SSL',return_value=self.m):
+            items=client.post('/folders',json={**self.b.model_dump(),'password':'dummy'}).json()
+            self.assertEqual(items[0]['value'],'Junk')
+            self.assertEqual(client.post('/settings',json=data).status_code,200)
+            data['passwords']=['']
+            self.assertEqual(client.post('/simulate',json=data).json()[0]['count'],0)
+            data['config']['boxes'][0]['spam']='Gone'
+            error=client.post('/settings',json=data)
+            self.assertEqual(error.status_code,400)
+            self.assertIn('Spamordner',error.json()['detail'])
+            self.assertEqual(client.get('/settings').json()['config']['boxes'][0]['spam'],'Junk')

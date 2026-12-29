@@ -2,6 +2,7 @@
 <title>MailGuard</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182f42;font:15px/1.5 system-ui}header{background:#102e41;color:white;padding:19px 6%;display:flex;align-items:center;gap:12px}strong{font-size:21px;letter-spacing:-.7px}small{color:#91dccc;letter-spacing:2px}main{max-width:1000px;margin:36px auto;padding:0 18px}article,section{background:white;border:1px solid #dce5ec;padding:22px;border-radius:16px;margin:14px 0}article{max-width:410px;margin:12vh auto;padding:32px}h1,h2{margin:0 0 12px;letter-spacing:-.7px}h2{font-size:19px}p,label{color:#506677}label{display:block;font-size:13px;font-weight:600;flex:1;min-width:135px}input,select,button{padding:10px 12px;font:inherit;border:1px solid #cbd7df;border-radius:8px;background:white;color:inherit}input,select{width:100%;margin:5px 0 10px;display:block;font-size:15px}button{cursor:pointer;font-weight:600}button:hover{border-color:#098779}.primary{background:#077769;color:white;border:0}.row,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.panel{padding:14px;background:#f4f8fa;margin:12px 0;border-radius:10px}.push{margin-left:auto}footer{position:sticky;bottom:0;background:#f2f5f8;padding:14px 0}output{color:#086155;overflow-wrap:anywhere}#out{color:white;background:transparent}#mode{color:#78500a;background:#fff0ce;padding:6px 12px;border-radius:24px}#stats{overflow-wrap:anywhere}button[hidden]{display:none}
+input:disabled,select:disabled{background:#e5ebef;color:#536572;opacity:1}.bad{color:#ac271d;font-weight:600}output{white-space:pre-line;flex:1;min-width:200px;max-height:22vh;overflow:auto}.hit{border-top:1px solid #dce5ec;padding:10px 0;margin-top:8px}#results{overflow-wrap:anywhere;max-height:50vh;overflow:auto}#desk[inert]{opacity:.75}
 </style>
 <header><svg width="32" height="36" viewBox="0 0 32 36"><path d="M16 1L30 6V17Q29 28 16 35Q3 28 2 17V6Z" fill="#61d6bd"/><path d="M7 12L16 19L25 12" fill="none" stroke="#102e41" stroke-width="3"/></svg><strong>MailGuard</strong><small>ALPHA</small><button class="push" id="out" hidden>Abmelden</button></header>
 <main><article id="auth"><h1>Anmelden</h1><form id="login"><label>Benutzername<input id="uname" required autocomplete="username"></label><label>Passwort<input id="pass" type="password" required autocomplete="current-password"></label><button class="primary">Anmelden</button></form><p id="error"></p></article>
@@ -9,17 +10,21 @@
 <div class="row"><h1>Mailfilter</h1><span class="push" id="mode"></span></div>
 <p>Alle 10 Minuten · Nur neue Nachrichten im Posteingang</p>
 <section><div class="row"><h2>Letzte Prüfung</h2><button class="push" id="refresh">Aktualisieren</button></div><div id="stats"></div></section>
-<section><h2>Postfächer</h2><p>IMAP über TLS · Port 993. Leere Passwortfelder behalten gespeicherte Kennwörter bei unverändertem Server und Login.</p><div id="boxes"></div><button id="addbox">+ Postfach</button></section>
+<section><h2>Postfächer</h2><p>IMAP über TLS · Port 993. „Ordner aktualisieren“ lädt die Serverliste. Bei geändertem Login oder Server das Passwort neu eingeben.</p><div id="boxes"></div><button id="addbox">+ Postfach</button></section>
 <section><h2>Regeln</h2><div class="row" id="options"></div><p>Regeln laufen von oben nach unten. „Spam“ und „Erlauben“ beenden die Prüfung. Sonst entscheidet die Punktesumme.</p><div id="rules"></div><button id="addrule">+ Regel</button></section>
+<section id="trial"><h2>Simulation im Posteingang</h2><p>Prüft die neuesten Mails je Postfach mit den Regeln aus dem Formular. Der Test verändert weder Nachrichten noch Prüfstände. Der gespeicherte Hintergrundmodus läuft weiter.</p><div class="row"><div id="size"></div><button id="simulate">Jetzt simulieren</button></div><div id="results"></div></section>
 <section><h2>Tagesbericht</h2><p>Eine gemeinsame E-Mail je Nutzer. SMTP über TLS · Port 465. Zum Deaktivieren Server leer lassen.</p><div id="report" class="row"></div></section>
 <section><h2>Konfiguration</h2><p>JSON enthält Adressen und Regeln. Privat aufbewahren. Beim Import werden eigene Einstellungen ersetzt und Zugangsdaten entfernt.</p><div class="row"><button id="backup">Gespeicherten Stand exportieren</button><button id="restore">Importieren</button></div><input type="file" id="file" accept=".json" style="display:none"></section>
-<footer><button id="save" class="primary">Änderungen speichern</button><output id="note"></output></footer></div></main>
+<footer><button id="save" class="primary">Änderungen speichern</button><output role="alert" id="note"></output></footer></div></main>
 <script>
 const $=id=>document.getElementById(id)
-let c,s,keys=[],smtpKey='',saved
+let c,s,keys=[],smtpKey='',saved,boxes=[],restoring=false
 async function api(url,data){
- const r=await fetch('/'+url,data?{method:'POST',headers:{'Content-Type':'application/json','X-MailGuard':'1'},body:JSON.stringify(data)}:{})
- if(!r.ok)throw Error(r.status)
+ const r=await fetch('/'+url,data?{method:'POST',headers:{'Content-Type':'application/json','X-MailGuard':'1'},body:JSON.stringify(data)}:{}).catch(()=>{throw Error('MailGuard nicht erreichbar. Netzwerk und Container prüfen.')})
+ if(!r.ok){
+  const detail=(await r.json().catch(()=>({}))).detail
+  throw Error(r.status===401?'Sitzung abgelaufen. Erneut anmelden.':typeof detail==='string'?detail:'Serverfehler HTTP '+r.status)
+ }
  return r.json()
 }
 function el(p,tag,txt='',cl=''){const e=document.createElement(tag);e.className=cl;e.textContent=txt;p.append(e);return e}
@@ -34,20 +39,98 @@ function field(p,obj,k,t,type='text'){
 }
 function stats(d){
  $('stats').replaceChildren()
- for(const [k,v] of Object.entries(d.status))el($('stats'),'p',k+' · '+v)
+ for(const [k,v] of Object.entries(d.status))el($('stats'),'p',k+' · '+v,v.includes('Fehler ·')?'bad':'')
  if(!Object.keys(d.status).length)el($('stats'),'p','Noch keine Prüfung erfolgt.')
  $('mode').textContent=d.config.simulation?'Simulation aktiv':'Live aktiv'
 }
+function notice(t,bad=false){
+ $('note').textContent=t
+ $('note').className=bad?'bad':''
+}
+async function busy(text,action){
+ $('desk').inert=true
+ notice(text)
+ try{await action()}catch(e){notice(e.message,true)}
+ finally{$('desk').inert=false}
+}
+function mailbox(b,i){
+ const state=boxes[i],p=el($('boxes'),'div','','panel'),r=el(p,'div','','row')
+ const host=field(r,b,'host','IMAP-Server'),user=field(r,b,'login','Login / Adresse')
+ const pw=field(r,keys,i,s.ready[i]?'Passwort gespeichert':'Passwort','password')
+ pw.autocomplete='new-password'
+ for(const e of [host,user,pw])e.disabled=!state.edit
+ const menu=el(el(r,'label','Spamordner'),'select')
+ menu.disabled=state.edit||!state.items.length
+ if(!state.items.some(x=>x.value===b.spam)&&b.spam)el(menu,'option',b.spam).value=b.spam
+ if(!state.items.length&&!b.spam){
+  el(menu,'option',b.spam||'Erst verbinden').value=b.spam
+ }else{
+  el(menu,'option','Ordner auswählen').value=''
+  for(const item of state.items)el(menu,'option',item.label).value=item.value
+ }
+ menu.value=b.spam
+ menu.onchange=()=>{b.spam=menu.value;notice('Ungespeichert')}
+ const bar=el(p,'div','','row')
+ if(!state.edit)btn(bar,'Bearbeiten',()=>{state.edit=true;state.error='';render()})
+ btn(bar,state.edit?'Verbindung testen & übernehmen':'Ordner aktualisieren',()=>busy('Verbinde mit IMAP …',async()=>{
+  try{
+   const list=await api('folders',{host:b.host,login:b.login,password:keys[i]})
+   const preserve=state.host===b.host&&state.login===b.login
+   const current=preserve&&list.find(x=>x.value===b.spam)
+   b.spam=current?.value||list.find(x=>x.junk)?.value||list.find(x=>/^(junk|spam)$/i.test(x.value))?.value||''
+   Object.assign(state,{items:list,edit:false,error:'',host:b.host,login:b.login})
+   notice('Verbunden. Spamordner prüfen und Änderungen speichern.')
+  }catch(e){
+   state.error=e.message
+   notice('Postfach '+(i+1)+' · '+e.message,true)
+   await refresh()
+  }finally{render()}
+ }))
+ btn(bar,'Entfernen',()=>{for(const a of [c.boxes,keys,s.ready,boxes])a.splice(i,1);render();notice('Ungespeichert')})
+ if(state.error)el(p,'p',state.error,'bad')
+}
+function payload(){
+ const pending=boxes.findIndex(x=>x.edit)
+ if(pending>=0)throw Error('Postfach '+(pending+1)+' – Bearbeitung mit „Verbindung testen & übernehmen“ abschließen.')
+ const empty=c.boxes.findIndex(x=>!x.spam)
+ if(empty>=0)throw Error('Postfach '+(empty+1)+' – Spamordner auswählen.')
+ return {config:c,passwords:keys,smtpPassword:smtpKey,restore:restoring}
+}
+function resetBoxes(){
+ keys=c.boxes.map(()=>'')
+ smtpKey=''
+ boxes=c.boxes.map((b,i)=>({edit:!s.ready[i],items:restoring?[]:(s.folders[i]||[]),host:b.host,login:b.login}))
+ $('results').replaceChildren()
+}
+async function refresh(){try{stats(await api('settings'))}catch(e){notice(e.message,true)}}
+$('simulate').onclick=()=>busy('Posteingänge werden gelesen …',async()=>{
+ const target=$('results')
+ target.replaceChildren()
+ const rows=await api('simulate',payload())
+ for(const row of rows){
+  const p=el(target,'div','','panel')
+  el(p,'b',row.account)
+  if(row.error){el(p,'p',row.error,'bad');continue}
+  el(p,'div',row.count+' geprüft · '+row.hits.length+' würden im Spam landen')
+  for(const hit of row.hits){
+   const line=el(p,'div','','hit')
+   el(line,'b',hit.subject)
+   el(line,'div',hit.sender)
+   el(line,'div','Regeln · '+hit.rules.join(', '))
+  }
+ }
+ notice('Simulation beendet. Keine Nachrichten verändert.')
+ await refresh()
+})
 function render(){
  for(const id of ['boxes','rules','options','report'])$(id).replaceChildren()
- c.boxes.forEach((b,i)=>{
- const p=el($('boxes'),'div','','panel'),r=el(p,'div','','row')
- field(r,b,'host','IMAP-Server');field(r,b,'login','Login / Adresse');field(r,b,'spam','Spamordner')
- field(r,keys,i,s.ready[i]?'Passwort gespeichert':'Passwort fehlt','password')
- btn(p,'Entfernen',()=>{for(const a of [c.boxes,keys,s.ready])a.splice(i,1);render()})
- })
+ c.boxes.forEach(mailbox)
+ $('size').replaceChildren()
+ $('trial').hidden=!c.simulation
+ const n=field($('size'),c,'sample','Mails je Postfach (1–500)','number')
+ n.min=1;n.max=500
  const opt={mode:c.simulation?'Simulation':'Live'}
- field($('options'),opt,'mode','Betriebsart',['Simulation','Live']).onchange=()=>c.simulation=opt.mode==='Simulation'
+ field($('options'),opt,'mode','Betriebsart',['Simulation','Live']).onchange=()=>{c.simulation=opt.mode==='Simulation';$('trial').hidden=!c.simulation}
  field($('options'),c,'threshold','Spam ab Punkten','number')
  c.rules.forEach((x,i)=>{
  const p=el($('rules'),'div','','panel'),r=el(p,'div','','row')
@@ -72,24 +155,33 @@ function render(){
  e.oninput=()=>smtpKey=e.value
 }
 const cond=()=>({field:'Subject',op:'enthält',value:''})
-$('addbox').onclick=()=>{c.boxes.push({host:'',login:'',spam:'Spam'});keys.push('');render()}
+$('addbox').onclick=()=>{c.boxes.push({host:'',login:'',spam:''});keys.push('');boxes.push({edit:true,items:[]});s.ready.push(false);render()}
 $('addrule').onclick=()=>{c.rules.push({name:'',account:'',mode:'alle',action:'Spam',points:10,conditions:[cond()]});render()}
 async function load(){
- s=await api('settings');c=s.config;saved=JSON.stringify(c,null,2);keys=c.boxes.map(()=>'');smtpKey=''
+ s=await api('settings');c=s.config;saved=JSON.stringify(c,null,2);restoring=false;resetBoxes()
  $('auth').hidden=true;$('desk').hidden=$('out').hidden=false;stats(s);render()
 }
 $('login').onsubmit=async e=>{e.preventDefault();try{await api('login',{name:$('uname').value,password:$('pass').value});$('pass').value='';await load()}catch{$('error').textContent='Anmeldung fehlgeschlagen. Zugangsdaten und HTTPS prüfen.'}}
 $('out').onclick=async()=>{await api('logout',{});location.reload()}
-$('refresh').onclick=async()=>stats(await api('settings'))
-$('save').onclick=async()=>{
- if(!c.simulation&&!confirm('Live aktivieren? Neue Treffer werden in den Spamordner verschoben.'))return
- try{await api('settings',{config:c,passwords:keys,smtpPassword:smtpKey});await load();$('note').textContent='Gespeichert'}catch{$('note').textContent='Eingaben oder Sitzung prüfen.'}
-}
+$('refresh').onclick=refresh
+$('save').onclick=()=>busy('Speichere …',async()=>{
+ if(restoring&&!c.simulation)throw Error('Beim Import zuerst in Simulation speichern.')
+ if(!c.simulation&&!confirm('Live aktivieren? Neue Treffer werden in den Spamordner verschoben.'))return notice('Abgebrochen')
+ try{await api('settings',payload())}
+ catch(e){await refresh();throw Error('Nicht gespeichert · '+e.message)}
+ try{await load();notice('Gespeichert')}
+ catch{notice('Gespeichert. Ansicht bitte neu laden.',true)}
+})
 $('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([saved],{type:'application/json'}));a.download='mailguard-private.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('restore').onclick=()=>$('file').click()
 $('file').onchange=async e=>{
- if(!confirm('Konfiguration ersetzen und Passwörter sowie Prüfstände entfernen?'))return
- try{await api('settings',{config:JSON.parse(await e.target.files[0].text()),restore:true});await load();$('note').textContent='Importiert. Server prüfen und Passwörter eintragen.'}catch{alert('Import fehlgeschlagen.')}
+ if(!confirm('Als Entwurf laden? Erst beim Speichern werden Konfiguration und Prüfstände ersetzt.'))return
+ try{
+  c=await api('import',JSON.parse(await e.target.files[0].text()))
+  restoring=true;s.ready=c.boxes.map(()=>false);s.smtp=false
+  resetBoxes();render();notice('Entwurf geladen. Server prüfen, Passwörter eintragen und speichern.')
+ }catch(err){notice('Import fehlgeschlagen · '+err.message,true)}
+ e.target.value=''
 }
 load().catch(()=>{})
 </script></html>
