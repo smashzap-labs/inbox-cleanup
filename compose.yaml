@@ -1,0 +1,16 @@
+services:
+  mailguard:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8098:8098"
+    volumes:
+      - state:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  state:

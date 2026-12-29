@@ -1,2 +1,70 @@
-# inbox-cleanup
+# inbox-cleanup · MailGuard 0.1 Alpha
+
 connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
+
+**Vibe coded · KI-gestützt entwickelt.** Experimenteller IMAP-Filter mit deutscher Weboberfläche für ein privates, vertrauenswürdiges Netzwerk. Kein unabhängiges Sicherheitsaudit. Zuerst mit einem Testpostfach und im Simulationsmodus betreiben.
+
+## Funktionsweise
+
+- Ein Prozess mit FastAPI, statischem HTML und JavaScript, SQLite und Hintergrundprüfung. Nur eine Instanz mit einem Worker starten.
+- Getrennte Anmeldungen, Regeln, Postfächer und Tagesberichte. Nur der NAS-Administrator legt lokale Konten an. Alle Nutzer müssen vertrauenswürdig sein, da sie die Zielserver angeben. Kein öffentlicher Betrieb.
+- Zehn Minuten Pause zwischen Prüfrunden. Beim ersten erfolgreichen Zugriff und nach Wechsel von UIDVALIDITY beginnt die Beobachtung ab der nächsten UID. Nachrichten, die davor eintreffen, bleiben außen vor. Keine historische Prüfung. Die Simulation verbraucht Prüfstände wie der Live-Betrieb.
+- Ausschließlich INBOX wird gefiltert, auch neue bereits gelesene Mails. Ein erneutes Verschieben in INBOX kann eine neue UID erzeugen. Vor der Rückholung die Regel ändern. Keine Löschfunktion. Der Provider kann Spam automatisch löschen.
+- Regeln vergleichen Kopfzeilen einschließlich Anzeigenamen ohne Beachtung der Großschreibung. Absender sind fälschbar. Bei „alle“ gilt UND, bei „eine“ ODER. Punkte summieren sich, „Erlauben“ und „Spam“ entscheiden sofort. Ohne passende Regeln wird nichts verschoben. Der letzte Treffer pro Konto erscheint mit UID und Regelnamen.
+- Ab der eingestellten Stunde in Europe/Berlin je Nutzer eine Textmail mit Absender und Betreff aus allen eingestellten Spamordnern. Auch direkt vom Provider aussortierte Nachrichten werden erfasst. Kein Lesen von Anhängen oder Nachrichtentexten. Der Spamordner wird beim Start initialisiert, anschließend beim Bericht nur lesend abgefragt. In derselben Runde neu verschobene Treffer erscheinen im nächsten Bericht. Simulation unterbindet Verschieben, aber nicht den Versand.
+- Bei SMTP-Fehler erneuter Versuch im nächsten Durchlauf. Fehlende Konten werden bei Teilfehlern im Bericht genannt. Deren Nachrichten werden nach erfolgreicher Wiederverbindung im nächsten fälligen Bericht nachgeholt. Bei Abbruch direkt nach Versand sind Duplikate möglich.
+
+## Windows · Docker Desktop
+
+Linux-Container aktivieren. In PowerShell mit Git und Docker Desktop ausführen.
+
+```powershell
+git clone https://github.com/smashzap-labs/inbox-cleanup.git
+cd inbox-cleanup
+docker compose up -d --build
+docker compose exec mailguard python app.py adduser demo
+```
+
+[http://localhost:8098](http://localhost:8098) in Edge oder Chrome öffnen. Für lokale Entwicklung genau localhost verwenden, damit der Browser das Secure-Cookie akzeptiert. Nach Änderungen erneut `docker compose up -d --build` ausführen. Die lokale compose.yaml baut aus dem Arbeitsverzeichnis. Mit `docker compose down` stoppen. Das Volume bleibt erhalten.
+
+## Synology Container Manager
+
+1. [compose.synology.yaml](https://raw.githubusercontent.com/smashzap-labs/inbox-cleanup/main/compose.synology.yaml) in einem eigenen NAS-Projektordner als `compose.yaml` speichern. Diese Variante verwendet den öffentlichen Git-Branch main als Build-Kontext. Zum Bauen benötigt das NAS Internet und einen Docker-Builder mit Git-Unterstützung.
+2. In Container Manager ein Projekt aus diesem Ordner erstellen, bauen und starten. Alternativ per SSH im Projektordner ausführen.
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+   Für Updates erneut bauen. Ein normaler Neustart verwendet das vorhandene Image. Änderungen an der Compose-Datei selbst separat übernehmen. Bei fehlender Git-Unterstützung das Repository auf das NAS kopieren und die lokale compose.yaml verwenden. Dann vor jedem Update die Quellen aktualisieren.
+
+3. In der interaktiven Konsole des laufenden Containers im Verzeichnis /app für jeden Nutzer einmal `python app.py adduser NAME` aufrufen. NAME durch einen frei gewählten Login ersetzen. Alternativ vom Projektordner per SSH ausführen.
+
+   ```sh
+   docker compose exec mailguard python app.py adduser NAME
+   ```
+
+   Das Kennwort wird verdeckt abgefragt. Keine Kennwörter als Kommandozeilenargumente verwenden.
+4. DSM-Reverse-Proxy mit internem HTTPS-Host und gültigem Zertifikat auf HTTP 127.0.0.1 Port 8098 einrichten. Erreichbarkeit auf LAN oder VPN begrenzen. Keine Router-Portfreigabe. Die Sitzung erfordert HTTPS. Nur der lokale Proxy kann den gebundenen Port erreichen.
+5. Anmelden, Postfächer und Regeln speichern. Den exakten IMAP-Ordnernamen eintragen, etwa Junk, Spam oder [Gmail]/Spam je nach Server und Sprache. IMAP über TLS auf 993, im Live-Modus ist MOVE erforderlich. Derzeit nur ASCII-Ordnernamen in IMAP-Schreibweise. Ein gültiges Spamziel vor Live-Betrieb im Bericht prüfen.
+6. SMTP optional auf Port 465 mit direktem TLS. Absenderadresse ist auch der SMTP-Login. Für Gmail ist derzeit ein unterstütztes App-Passwort erforderlich, kein OAuth. Konten ohne diese Möglichkeit sind noch nicht kompatibel. Siehe [Google-Hilfe](https://support.google.com/mail/answer/185833?hl=de).
+7. Erste Prüfung abwarten, Status aktualisieren, eine harmlose Testmail mit eindeutigem Betreff schicken und die passende Testregel in der Simulation kontrollieren. Erst danach mit einer weiteren neuen Testmail Live prüfen. Im Fehlerfall Host, Zugangsdaten, Ordner und Serverunterstützung kontrollieren.
+
+## Private Daten und Wiederherstellung
+
+„Gespeicherten Stand exportieren“ erzeugt pro Nutzer eine JSON-Datei mit Kontonamen, Servern, Ordnern, Adressen, Regeln, Betriebsart und Berichtsoptionen. **Die Datei enthält personenbezogene Daten und gehört ausschließlich in eine private Sicherung außerhalb von Git.** Keine Zugangspasswörter, Schlüssel, Sitzungen, Nachrichten oder Prüfstände. Niemals Geheimnisse in Regelnamen oder Suchtexte eintragen.
+
+Nach Neuinstallation Benutzer neu anlegen, anmelden, eigene JSON-Datei importieren, alle Server und die Berichtsadresse prüfen, dann Kennwörter neu eingeben. Der Import ersetzt die eigene Konfiguration und startet in Simulation mit neuen Prüfständen. Während des Ausfalls eingegangene Mails manuell prüfen.
+
+Das Docker-Volume state enthält die Datenbank und den lokalen Schlüssel. Passwörter sind mit Fernet verschlüsselt, der Schlüssel liegt im selben Volume. NAS-Administratoren mit Volume-Zugriff können die Daten lesen. Datenbank, Volume, Exporte, echte Testdaten und Logs niemals veröffentlichen. Die Git- und Docker-Listen lassen nur explizit freigegebene Dateien zu. Neue Quelltexte entsprechend ergänzen. Bei Updates denselben Projektnamen und das Volume behalten.
+
+## Entwicklung
+
+Python 3.12 mit Zeitzonendaten. In einer virtuellen Umgebung ausführen.
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest -v
+```
+
+Die Tests verwenden künstliche Daten und simulierte Mailserver. Docker-Build, Synology, echte IMAP-Server und Browser müssen vor Produktivbetrieb separat geprüft werden. Keine automatische Spamerkennung, keine OAuth-Anmeldung, keine verschachtelten Regelgruppen, keine Analyse von Mailinhalten und keine Statistik-Historie in dieser Alpha.
