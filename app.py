@@ -12,7 +12,8 @@ from typing import Literal
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+from scoring import Policy, Model, CATALOG, SCALED, evaluate
 
 root = Path(os.getenv('DATA', 'state'))
 os.umask(0o077)
@@ -40,10 +41,8 @@ with db() as c:
     CREATE TABLE IF NOT EXISTS status(owner TEXT, item TEXT, info TEXT, PRIMARY KEY(owner,item));
     """)
 
-class Model(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, str_max_length=256)
-
 class Box(Model):
+    auth_server: str = Field(default="",pattern=r"^[a-zA-Z0-9.-]*$")
     host: str = Field(pattern=r'^[A-Za-z0-9.-]+$')
     login: str = Field(min_length=1, pattern=r'^[^\x00-\x1f]+$')
     spam: str = Field(min_length=1, pattern=r'^[ -~]+$')
@@ -60,6 +59,7 @@ class Condition(Model):
     value: str = Field(min_length=1)
 
 class Rule(Model):
+    enabled: bool = True
     name: str = Field(min_length=1)
     account: str = ''
     mode: Literal['alle','eine']
@@ -67,7 +67,7 @@ class Rule(Model):
     points: int = Field(ge=-100, le=100)
     conditions: list[Condition] = Field(min_length=1)
 
-class Config(Model):
+class Config(Policy):
     version: Literal[1] = 1
     simulation: bool = True
     sample: int = Field(default=50,ge=1,le=500)
@@ -92,22 +92,6 @@ class Config(Model):
             if self.smtp and not re.fullmatch(r'[\w.+%-]+@[\w.-]+',address):
                 raise ValueError(f'Tagesbericht – gültige E-Mail-Adresse für {label} eingeben.')
         return self
-
-def decide(cfg, box, msg):
-    points, reasons = 0, []
-    for rule in cfg.rules:
-        if rule.account and rule.account != box.login:
-            continue
-        def match(cond):
-            v = str(msg.get(cond.field,'')).casefold()
-            x = cond.value.casefold()
-            return {'enthält':x in v,'enthält nicht':x not in v,'gleich':x==v,'endet mit':v.endswith(x)}[cond.op]
-        if (all if rule.mode=='alle' else any)(map(match,rule.conditions)):
-            reasons.append(rule.name)
-            if rule.action != 'Punkte':
-                return rule.action=='Spam', reasons
-            points += rule.points
-    return points >= cfg.threshold, reasons
 
 def status(user,item,info):
     with db() as c:
@@ -148,14 +132,15 @@ def scan(m,user,b,cfg,report=False):
     for uid in ids:
         if not last < int(uid) <= end:
             continue
-        parts = checked(m.uid('FETCH',uid,'(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID)])'))
+        parts = checked(m.uid('FETCH',uid,'(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID AUTHENTICATION-RESULTS)])'))
         raw = next(p[1] for p in parts if isinstance(p,tuple))
         msg = message_from_bytes(raw,policy=policy.default)
         if report:
             lines.append(' • '.join(' '.join(str(msg.get(h,'–')).split())[:180] for h in ('From','Subject')))
             continue
-        spam, reasons = decide(cfg,b,msg)
-        if spam:
+        result=evaluate(cfg,b,msg)
+        if result['spam']:
+            reasons=[r['name'] for r in result['trace'] if r['state']=='Treffer']
             if not cfg.simulation:
                 if 'MOVE' not in m.capabilities:
                     raise MailError('Server unterstützt IMAP MOVE nicht.')
@@ -263,19 +248,18 @@ def probe(b,pw,verify=False,live=False):
 def simulate(m,b,cfg):
     total=int(checked(m.select('INBOX',readonly=True))[0])
     count=0
-    hits=[]
+    messages=[]
     if total:
         start=max(1,total-cfg.sample+1)
-        parts=checked(m.fetch(f'{start}:{total}','(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID)])'))
+        parts=checked(m.fetch(f'{start}:{total}','(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID AUTHENTICATION-RESULTS)])'))
         for part in parts:
             if not isinstance(part,tuple):
                 continue
             msg=message_from_bytes(part[1],policy=policy.default)
             count+=1
-            spam,reasons=decide(cfg,b,msg)
-            if spam:
-                hits.append(dict(sender=str(msg.get('From','–'))[:160],subject=str(msg.get('Subject','–'))[:180],rules=reasons))
-    return dict(account=b.login,count=count,hits=hits[::-1])
+            messages.append(dict(sender=str(msg.get('From','–'))[:160],subject=str(msg.get('Subject','–'))[:180],
+                                 **evaluate(cfg,b,msg)))
+    return dict(account=b.login,count=count,messages=messages[::-1],spam=sum(m['spam'] for m in messages))
 
 def daily(user,cfg,creds,now):
     day = now.date().isoformat()
@@ -406,6 +390,8 @@ def settings(req:Request):
     cfg=Config.model_validate_json(conf)
     creds=json.loads(cipher.decrypt(blob))
     return dict(name=u,config=cfg.model_dump(),status=stats,
+                catalog={k:dict(number=v[0],name=v[1],label=v[3],example=v[4],scaled=k in SCALED)
+                         for k,v in CATALOG.items()},
                 folders=[json.loads(lists.get(password_key(b),"[]")) for b in cfg.boxes],
                 ready=[password_key(b) in creds for b in cfg.boxes],smtp='smtp' in creds)
 
@@ -413,7 +399,9 @@ def validate(model,raw):
     try:
         return model.model_validate(raw)
     except ValidationError as exc:
-        names={'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
+        names={'auth_server':'Vertrauenswürdiger Prüfserver','entries':'Eintrag','pattern':'Adressmuster',
+               'fixed':'Feste Regel','whitelist':'Whitelist','blacklist':'Blacklist',
+               **{k:v[1] for k,v in CATALOG.items()},'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
                'login':'Login','host':'IMAP-Server','spam':'Spamordner','name':'Name','hour':'Versandstunde',
                'sample':'Anzahl der Testmails','threshold':'Spam-Schwelle','points':'Punkte',
                'smtp':'SMTP-Server','smtp_login':'SMTP-Login','sender':'Absender','recipient':'Empfänger','account':'Postfach'}

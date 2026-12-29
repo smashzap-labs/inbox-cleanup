@@ -111,7 +111,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(m.fetch.call_args.args[0],'21:70')
         self.assertIn('BODY.PEEK',m.fetch.call_args.args[1])
         self.assertEqual(result['count'],2)
-        self.assertEqual(result['hits'][0]['rules'],['Test'])
+        self.assertEqual(result['messages'][1]['trace'][0]['name'],'Test')
+        self.assertFalse(result['messages'][0]['spam'])
+        self.assertEqual(result['spam'],1)
         self.cfg.sample=2
         a.simulate(m,self.b,self.cfg)
         self.assertEqual(m.fetch.call_args.args[0],'69:70')
@@ -204,3 +206,99 @@ class Tests(unittest.TestCase):
             a.update('smtp',dict(config=cfg))
         self.assertIn('erneut eingeben',err.exception.detail)
         self.assertEqual(a.previous('smtp')[0].smtp_user,'mailbox123')
+
+class ScoringTests(unittest.TestCase):
+    def setUp(self):
+        self.box=a.Box(host='imap.example.invalid',login='user',spam='Junk',auth_server='mx.example.invalid')
+        self.cfg=a.Config(boxes=[self.box])
+
+    def run_mail(self,address,auth='',subject='Hello'):
+        msg=a.EmailMessage()
+        msg['From']=address
+        msg['Subject']=subject
+        if auth:
+            msg['Authentication-Results']=auth
+        return a.evaluate(self.cfg,self.box,msg)
+
+    def enable(self,key,values=()):
+        check=self.cfg.fixed[key]
+        check.enabled=True
+        if values:
+            check.values=list(values)
+        return check
+
+    def test_priority_and_auth(self):
+        import scoring
+        self.cfg.whitelist.entries=[scoring.Entry(pattern='u?er@*.invalid')]
+        self.cfg.blacklist.entries=[scoring.Entry(pattern='*@example.invalid')]
+        address='User@example.invalid'
+        auth='mx.example.invalid; dmarc=pass (p=reject) header.from=example.invalid'
+        self.assertEqual(self.run_mail(address,auth)['stop'],'Whitelist')
+        self.assertEqual(self.run_mail(address)['stop'],'Blacklist')
+        self.assertEqual(self.run_mail(address,'foreign.invalid; dmarc=pass header.from=example.invalid')['stop'],'Blacklist')
+        self.assertEqual(self.run_mail(address,auth.replace('header.from=example','header.from=other'))['stop'],'Blacklist')
+        self.cfg.whitelist.enabled=False
+        self.assertTrue(self.run_mail(address,auth)['spam'])
+        self.cfg.blacklist.entries[0].enabled=False
+        self.assertFalse(self.run_mail(address)['spam'])
+
+    def test_domain_and_suffix(self):
+        self.enable('domain',['*.example.invalid'])
+        self.enable('suffix',['.invalid'])
+        result=self.run_mail('a@sub.example.invalid')
+        self.assertTrue(result['spam'])
+        self.assertEqual([x['total'] for x in result['trace']],[30,50])
+        self.assertEqual(self.run_mail('a@sub.example.notinvalid')['score'],0)
+
+    def test_disposable(self):
+        self.enable('disposable',['temporary.invalid'])
+        self.assertEqual(self.run_mail('a@sub.temporary.invalid')['score'],25)
+        self.assertEqual(self.run_mail('a@nottemporary.invalid')['score'],0)
+
+    def test_sensitivity(self):
+        for key,address in [('digits','a129083@example.invalid'),('random','j9s3k4ns2q@example.invalid'),
+                            ('hyphens','a@a-b-c-d-e.invalid')]:
+            rule=self.enable(key)
+            rule.sensitivity=10
+            low=self.run_mail(address)['score']
+            rule.sensitivity=90
+            high=self.run_mail(address)['score']
+            self.assertTrue(0<low<high<=rule.points)
+            rule.enabled=False
+
+    def test_similarity(self):
+        self.enable('similar',['example.invalid'])
+        self.assertEqual(self.run_mail('a@sub.example.invalid')['score'],0)
+        self.assertEqual(self.run_mail('a@examp1e.invalid')['score'],35)
+        self.enable('unicode')
+        fake='exаmple.invalid'.encode('idna').decode()
+        self.assertEqual(self.run_mail('a@'+fake)['score'],55)
+
+    def test_dns(self):
+        import dns.resolver
+        self.enable('missing')
+        with patch('scoring.resolver') as mock:
+            query=mock.return_value.resolve
+            query.side_effect=dns.resolver.NXDOMAIN()
+            self.assertEqual(self.run_mail('a@example.invalid')['score'],25)
+            query.side_effect=dns.exception.Timeout()
+            self.assertEqual(self.run_mail('a@example.invalid')['score'],0)
+            query.side_effect=None
+            self.assertEqual(self.run_mail('a@example.invalid')['score'],0)
+
+    def test_self(self):
+        self.enable('self',['me@example.invalid'])
+        auth='mx.example.invalid; dmarc=fail header.from=example.invalid'
+        self.assertEqual(self.run_mail('me@example.invalid',auth)['score'],45)
+        self.assertEqual(self.run_mail('other@example.invalid',auth)['score'],0)
+        self.assertEqual(self.run_mail('me@example.invalid')['score'],0)
+
+    def test_legacy_and_enabled(self):
+        self.cfg=a.Config.model_validate(dict(rules=[dict(name='Allowed',mode='alle',points=0,action='Erlauben',
+              conditions=[dict(field='Subject',op='enthält',value='Hello')])]))
+        self.assertFalse(any(x.enabled for x in self.cfg.fixed.values()))
+        self.enable('suffix',['invalid']).points=70
+        self.assertFalse(self.run_mail('test@example.invalid')['spam'])
+        self.cfg.rules[0].enabled=False
+        self.assertTrue(self.run_mail('test@example.invalid')['spam'])
+        self.assertEqual(a.Config.model_validate_json(self.cfg.model_dump_json()),self.cfg)

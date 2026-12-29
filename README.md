@@ -1,4 +1,4 @@
-# inbox-cleanup · MailGuard 0.1 Alpha
+# inbox-cleanup · MailGuard 0.2 Alpha
 
 connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
 
@@ -14,11 +14,34 @@ connects via imap to e-mail servers and puts spam mails into spam folder based o
 - Ab der eingestellten Stunde in Europe/Berlin je Nutzer eine Textmail mit Absender und Betreff aus allen eingestellten Spamordnern. Auch direkt vom Provider aussortierte Nachrichten werden erfasst. Kein Lesen von Anhängen oder Nachrichtentexten. Der Spamordner wird beim Start initialisiert, anschließend beim Bericht nur lesend abgefragt. In derselben Runde neu verschobene Treffer erscheinen im nächsten Bericht. Simulation unterbindet Verschieben, aber nicht den Versand.
 - Bei SMTP-Fehler erneuter Versuch im nächsten Durchlauf. Fehlende Konten werden bei Teilfehlern im Bericht genannt. Deren Nachrichten werden nach erfolgreicher Wiederverbindung im nächsten fälligen Bericht nachgeholt. Bei Abbruch direkt nach Versand sind Duplikate möglich.
 
+## Regeln und Punkte
+
+Alle Listen und festen Regeln gelten für alle Postfächer desselben Benutzers. Bereits angelegte individuelle Regeln bleiben aktiv. Neue feste Regeln sind zunächst ausgeschaltet. Die Reihenfolge gilt für Simulation und Live-Betrieb.
+
+1. **Whitelist** erlaubt passende Absender bei bestätigtem DMARC-Pass. Ohne Bestätigung geht die Prüfung weiter.
+2. **Blacklist** verschiebt passende Absender direkt in den Spamordner.
+3. **Individuelle Regeln** können Punkte hinzufügen oder abziehen und mit „Spam“ oder „Erlauben“ sofort entscheiden.
+4. **Feste Regeln** vergeben je Prüfung höchstens einmal Punkte. Ohne direkte Entscheidung zählt die Summe ab dem eingestellten Grenzwert als Spam.
+
+Die Listen prüfen die vollständige Absenderadresse ohne Anzeigenamen. `*@example.org` erfasst die Hauptdomain, `*@*.example.org` die Subdomains. `?` ersetzt ein Zeichen, `*` beliebig viele. Beide Listen, einzelne Einträge und sämtliche Regeln lassen sich ausschalten.
+
+| Nr. | Konfiguration |
+|---|---|
+| 3, 4 | Domainmuster oder Endungen, jeweils ein Eintrag pro Zeile |
+| 5, 6, 8 | Ziffernanteil, zufällig wirkender Name vor dem @ und Bindestriche. Die Sensibilität skaliert den Beitrag bis zum Maximum. |
+| 9 | Lokale, editierbare Startliste von Wegwerf-Mail-Domains einschließlich Subdomains |
+| 10 | Geschützte Domains. Höhere Sensibilität senkt die Ähnlichkeitsschwelle. Echte Domains samt Subdomains sind ausgenommen. |
+| 11 | Heuristik für optisch ähnliche Unicode-Zeichen, einschließlich dekodierter Punycode-Domains. Keine vollständige Zeichenliste. |
+| 13 | Nur eine DNS-Antwort NXDOMAIN ergibt Punkte. Der konfigurierte DNS-Resolver sieht angefragte Domains. Fehlende MX-Einträge oder Zeitüberschreitungen ergeben keine Punkte. |
+| 15 | Eigene Adresse und bestätigtes DMARC-Fail. Ergänze bei separaten Logins und Aliasen die tatsächlichen Adressen. |
+
+**Vertrauenswürdiger Prüfserver** ist die Kennung vor dem ersten Semikolon im obersten Authentication-Results-Header (authserv-id). Nur setzen, wenn der Provider diesen Header zuverlässig selbst setzt und gefälschte Ergebnisse mit seiner Kennung entfernt. Ein passender Name allein genügt nicht als Nachweis. MailGuard übernimmt nur ein eindeutiges DMARC-Ergebnis mit zur Absenderdomain passendem header.from. DMARC bestätigt die Domain, nicht das einzelne Postfach. Ohne sichere Zuordnung das Feld leer lassen. Dann erfolgt weder eine automatische Freigabe über die Whitelist noch eine Wertung durch Regel 15.
+
 ## Postfächer und Simulation
 
 1. Unter Postfächer Server, Login und Kennwort eintragen. „Verbindung testen & übernehmen“ prüft den IMAP-Zugriff und lädt die Ordner. MailGuard schlägt den vom Server markierten Junk-Ordner oder einen Ordner namens Spam oder Junk vor. Ziel prüfen und im Dropdown auswählen.
 2. Beim Speichern werden neue und geänderte Zugänge sowie ihr Zielordner erneut geprüft. Bei einem Fehler bleibt die vorherige Konfiguration aktiv. Über „Bearbeiten“ die gesperrten Zugangsdaten ändern. „Ordner aktualisieren“ erneuert die lokal zwischengespeicherte Liste. Bei Server- oder Loginwechsel ist ein neues Kennwort erforderlich.
-3. Im Modus Simulation unter „Simulation im Posteingang“ 1 bis 500 Nachrichten je Konto wählen (Standard 50). „Jetzt simulieren“ prüft die neuesten Nachrichten in IMAP-Reihenfolge mit den aktuellen Formularregeln, auch vor dem Speichern. Bei Treffern erscheinen Absender, Betreff und Regeln. Der manuelle Durchlauf ändert keine Lesemarkierungen, verschiebt nichts und versendet keinen Bericht. Der gespeicherte Hintergrundmodus läuft weiter. Um Live-Verschiebungen zu stoppen, zuerst Simulation speichern.
+3. Im Modus Simulation unter „Simulation im Posteingang“ 1 bis 500 Nachrichten je Konto wählen (Standard 50). „Jetzt simulieren“ prüft die neuesten Nachrichten in IMAP-Reihenfolge mit den aktuellen Formularregeln, auch vor dem Speichern. Alle Nachrichten erscheinen mit Ergebnis. Ein Klick zeigt Treffer, Einzelpunkte, Zwischensummen, offene Prüfungen und die abschließende Entscheidung. Der manuelle Durchlauf ändert keine Lesemarkierungen, verschiebt nichts und versendet keinen Bericht. Der gespeicherte Hintergrundmodus läuft weiter. Um Live-Verschiebungen zu stoppen, zuerst Simulation speichern.
 4. Zum dauerhaften Übernehmen der Anzahl „Änderungen speichern“ wählen. Fehler je Konto stehen unter „Letzte Prüfung“. Die Ansicht mit „Aktualisieren“ neu laden.
 
 ## Windows · Docker Desktop
