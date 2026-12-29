@@ -1,4 +1,4 @@
-# inbox-cleanup · MailGuard 0.2 Alpha
+# inbox-cleanup · MailGuard 0.3 Alpha
 
 connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
 
@@ -16,7 +16,7 @@ connects via imap to e-mail servers and puts spam mails into spam folder based o
 
 ## Regeln und Punkte
 
-Alle Listen und festen Regeln gelten für alle Postfächer desselben Benutzers. Bereits angelegte individuelle Regeln bleiben aktiv. Neue feste Regeln sind zunächst ausgeschaltet. Die Reihenfolge gilt für Simulation und Live-Betrieb.
+Alle Listen und festen Regeln gelten für alle Postfächer desselben Benutzers. Bestehende Konten behalten ihre Einstellungen. Neue Konten starten mit dem allgemeinen Regelprofil in der Simulation. Die Reihenfolge gilt für Simulation und Live-Betrieb.
 
 1. **Whitelist** erlaubt passende Absender bei bestätigtem DMARC-Pass. Ohne Bestätigung geht die Prüfung weiter.
 2. **Blacklist** verschiebt passende Absender direkt in den Spamordner.
@@ -25,15 +25,22 @@ Alle Listen und festen Regeln gelten für alle Postfächer desselben Benutzers. 
 
 Die Listen prüfen die vollständige Absenderadresse ohne Anzeigenamen. `*@example.org` erfasst die Hauptdomain, `*@*.example.org` die Subdomains. `?` ersetzt ein Zeichen, `*` beliebig viele. Beide Listen, einzelne Einträge und sämtliche Regeln lassen sich ausschalten.
 
-| Nr. | Konfiguration |
+### Allgemeines Regelprofil
+
+Unter **Regeln → Regelprofil übernehmen** das mitgelieferte Profil in den aktuellen Entwurf laden. Anschließend simulieren und bei Bedarf speichern. Bestehende individuelle Regeln mit gleichem Namen bleiben erhalten, fehlende werden angehängt. Die Anwendung ergänzt eigene Domainlisten um die Profilwerte. Sie setzt den Grenzwert auf 50 und aktiviert die acht im Profil enthaltenen festen Prüfungen mit ihren Profilwerten. Sonstige Prüfungen, Postfächer und Zugangsdaten bleiben erhalten. Bis zum Speichern gilt im Hintergrund der bisherige Modus.
+
+Die 22 individuellen Regeln sind bewusst streng. Beispielsweise reichen .shop oder .email als Domainendung bereits für 50 Punkte. Prüfe deshalb erwünschte Shop-Mails und Newsletter. Das allgemeine Profil enthält keine persönlichen Empfänger- oder Antwortadressen.
+
+| Filter | Konfiguration |
 |---|---|
-| 3, 4 | Domainmuster oder Endungen, jeweils ein Eintrag pro Zeile |
-| 5, 6, 8 | Ziffernanteil, zufällig wirkender Name vor dem @ und Bindestriche. Die Sensibilität skaliert den Beitrag bis zum Maximum. |
-| 9 | Lokale, editierbare Startliste von Wegwerf-Mail-Domains einschließlich Subdomains |
-| 10 | Geschützte Domains. Höhere Sensibilität senkt die Ähnlichkeitsschwelle. Echte Domains samt Subdomains sind ausgenommen. |
-| 11 | Heuristik für optisch ähnliche Unicode-Zeichen, einschließlich dekodierter Punycode-Domains. Keine vollständige Zeichenliste. |
-| 13 | Nur eine DNS-Antwort NXDOMAIN ergibt Punkte. Der konfigurierte DNS-Resolver sieht angefragte Domains. Fehlende MX-Einträge oder Zeitüberschreitungen ergeben keine Punkte. |
-| 15 | Eigene Adresse und bestätigtes DMARC-Fail. Ergänze bei separaten Logins und Aliasen die tatsächlichen Adressen. |
+| Host Europe · Spam-Level | Der Schalter zählt jedes Plus aus einem eindeutigen `X-HE-Spam-Level` als einen Punkt. `+++` ergibt drei Punkte. Ein fehlender, mehrfacher, ungültiger oder mit `/` belegter Header ergibt null. Betreffmarkierungen und X-HE-Spam-Score werden dafür nicht ausgewertet. Das Signal gilt für alle Konten und wird nicht auf seine Herkunft überprüft. |
+| Domain und Endung | Domainmuster oder Endungen, jeweils ein Eintrag pro Zeile |
+| Absendermuster | Ziffernanteil, zufällig wirkender Name vor dem @ und Bindestriche. Die Sensibilität skaliert den Beitrag bis zum Maximum. |
+| Wegwerf-Mail | Lokale, editierbare Startliste von Wegwerf-Mail-Domains einschließlich Subdomains |
+| Ähnlichkeit | Geschützte Domains. Höhere Sensibilität senkt die Ähnlichkeitsschwelle. Echte Domains samt Subdomains sind ausgenommen. |
+| Unicode | Heuristik für optisch ähnliche Unicode-Zeichen, einschließlich dekodierter Punycode-Domains. Keine vollständige Zeichenliste. |
+| DNS | Nur eine DNS-Antwort NXDOMAIN ergibt Punkte. Der konfigurierte DNS-Resolver sieht angefragte Domains. Fehlende MX-Einträge oder Zeitüberschreitungen ergeben keine Punkte. |
+| Eigene Adresse | Eigene Adresse und bestätigtes DMARC-Fail. Ergänze bei separaten Logins und Aliasen die tatsächlichen Adressen. |
 
 **Vertrauenswürdiger Prüfserver** ist die Kennung vor dem ersten Semikolon im obersten Authentication-Results-Header (authserv-id). Nur setzen, wenn der Provider diesen Header zuverlässig selbst setzt und gefälschte Ergebnisse mit seiner Kennung entfernt. Ein passender Name allein genügt nicht als Nachweis. MailGuard übernimmt nur ein eindeutiges DMARC-Ergebnis mit zur Absenderdomain passendem header.from. DMARC bestätigt die Domain, nicht das einzelne Postfach. Ohne sichere Zuordnung das Feld leer lassen. Dann erfolgt weder eine automatische Freigabe über die Whitelist noch eine Wertung durch Regel 15.
 

@@ -22,7 +22,7 @@ dialog{max-width:min(580px,94vw);max-height:85vh;border:none;border-radius:18px;
 <p>Alle 10 Minuten · Nur neue Nachrichten im Posteingang</p>
 <section><div class="row"><h2>Letzte Prüfung</h2><button class="push" id="refresh">Aktualisieren</button></div><div id="stats"></div></section>
 <section><h2>Postfächer</h2><p>IMAP über TLS · Port 993. „Ordner aktualisieren“ lädt die Serverliste. Bei geändertem Login oder Server das Passwort neu eingeben.</p><div id="boxes"></div><button id="addbox">+ Postfach</button></section>
-<section><h2>Regeln</h2><div class="row" id="options"></div><p>Regeln laufen von oben nach unten. „Spam“ und „Erlauben“ beenden die Prüfung. Sonst entscheidet die Punktesumme.</p><p>Listen gelten für alle eigenen Postfächer. * steht für beliebig viele Zeichen, ? für genau eines.</p>
+<section><div class="row"><h2>Regeln</h2><button id="profile" class="push">Regelprofil übernehmen</button></div><div class="row" id="options"></div><p>Regeln laufen von oben nach unten. „Spam“ und „Erlauben“ beenden die Prüfung. Sonst entscheidet die Punktesumme.</p><p>Listen gelten für alle eigenen Postfächer. * steht für beliebig viele Zeichen, ? für genau eines.</p>
 <div id="whitelist" class="panel"></div><div id="blacklist" class="panel"></div>
 <h3>Individuelle Regeln</h3><div id="rules"></div><button id="addrule">+ Regel</button>
 <h3>Feste Regeln</h3><p>Die Sensibilität steuert, wie stark ein Merkmal gewichtet wird. Bei variablen Regeln begrenzt „Max. Punkte“ den Beitrag.</p><div id="fixed"></div></section>
@@ -167,7 +167,11 @@ function fixedRules(){
  for(const [key,meta] of Object.entries(s.catalog)){
   const rule=c.fixed[key],p=el(root,'div','','fixed')
   const head=el(p,'div','','row')
-  const sw=toggle(head,rule,meta.number+' · '+meta.name)
+  const sw=toggle(head,rule,meta.name)
+  if(key==='hosteurope'){
+   el(p,'div','Jedes + im Header X-HE-Spam-Level zählt einen Punkt.','hint')
+   continue
+  }
   const controls=el(p,'div','','row')
   const action=el(head,'button','Einstellen')
   function expand(show){
@@ -223,6 +227,7 @@ function details(hit,account){
  $('inspection').showModal()
 }
 
+const expanded=new WeakSet()
 function render(){
  addressList('whitelist','Whitelist')
  addressList('blacklist','Blacklist')
@@ -237,18 +242,28 @@ function render(){
  field($('options'),opt,'mode','Betriebsart',['Simulation','Live']).onchange=()=>{c.simulation=opt.mode==='Simulation';$('trial').hidden=!c.simulation}
  field($('options'),c,'threshold','Spam ab Punkten','number')
  c.rules.forEach((x,i)=>{
- const p=el($('rules'),'div','','panel'),r=el(p,'div','','row')
- toggle(r,x,'Aktiv')
- field(r,x,'name','Regel '+(i+1));field(r,x,'account','Login (leer für alle)')
+ const p=el($('rules'),'div','','panel'),head=el(p,'div','','row')
+ toggle(head,x,'Aktiv')
+ const title=el(head,'b',x.name||'Neue Regel')
+ const body=el(p,'div')
+ body.hidden=!!x.name && !expanded.has(x)
+ const edit=el(head,'button',body.hidden?'Bearbeiten':'Schließen','push')
+ edit.onclick=()=>{
+  body.hidden=!body.hidden
+  if(body.hidden)expanded.delete(x);else expanded.add(x)
+  edit.textContent=body.hidden?'Bearbeiten':'Schließen'
+ }
+ const r=el(body,'div','','row')
+ field(r,x,'name','Regel '+(i+1)).addEventListener('input',()=>{title.textContent=x.name;expanded.add(x)});field(r,x,'account','Login (leer für alle)')
  field(r,x,'mode','Bedingungen',['alle','eine']);field(r,x,'action','Aktion',['Spam','Erlauben','Punkte']);field(r,x,'points','Punkte','number')
  x.conditions.forEach((y,j)=>{
- const row=el(p,'div','','row')
+ const row=el(body,'div','','row')
  field(row,y,'field','Kopfzeile',['From','Subject','To','Reply-To','List-Id'])
  field(row,y,'op','Vergleich',['enthält','enthält nicht','gleich','endet mit'])
  field(row,y,'value','Suchtext')
  if(x.conditions.length>1)btn(row,'−',()=>{x.conditions.splice(j,1);render()})
  })
- const bar=el(p,'div','','row')
+ const bar=el(body,'div','','row')
  btn(bar,'+ Bedingung',()=>{x.conditions.push(cond());render()})
  if(i)btn(bar,'Nach oben',()=>{c.rules.splice(i,1);c.rules.splice(i-1,0,x);render()})
  btn(bar,'Regel entfernen',()=>{c.rules.splice(i,1);render()})
@@ -261,6 +276,14 @@ function render(){
  const e=field(p,{pw:smtpKey},'pw',s.smtp?'Passwort gespeichert':'SMTP-Passwort','password')
  e.oninput=()=>smtpKey=e.value
 }
+$('profile').onclick=()=>busy('Profil wird geladen …',async()=>{
+ if(!confirm('Das Profil setzt die Schwelle auf 50, aktiviert acht feste Prüfungen und ergänzt fehlende individuelle Regeln. Die Endungen .shop und .email reichen bereits für Spam. Der Entwurf startet in Simulation. Übernehmen?'))return notice('Abgebrochen')
+ const before=c.rules.length
+ c=await api('profile',c)
+ $('results').replaceChildren()
+ render()
+ notice((c.rules.length-before)+' Regeln ergänzt. Simulation im Entwurf aktiv. Änderungen noch speichern.')
+})
 const cond=()=>({field:'Subject',op:'enthält',value:''})
 $('addbox').onclick=()=>{c.boxes.push({host:'',login:'',spam:''});keys.push('');boxes.push({edit:true,items:[]});s.ready.push(false);render()}
 $('addrule').onclick=()=>{c.rules.push({enabled:true,name:'',account:'',mode:'alle',action:'Spam',points:10,conditions:[cond()]});render()}

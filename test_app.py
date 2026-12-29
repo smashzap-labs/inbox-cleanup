@@ -302,3 +302,43 @@ class ScoringTests(unittest.TestCase):
         self.cfg.rules[0].enabled=False
         self.assertTrue(self.run_mail('test@example.invalid')['spam'])
         self.assertEqual(a.Config.model_validate_json(self.cfg.model_dump_json()),self.cfg)
+
+class ProfileTests(unittest.TestCase):
+    def test_profile_merge(self):
+        old=a.Config(threshold=80,simulation=False)
+        old.fixed['suffix'].values=['example']
+        old.fixed.pop('hosteurope')
+        old=a.Config.model_validate_json(old.model_dump_json())
+        self.assertFalse(old.fixed['hosteurope'].enabled)
+        cfg=a.apply_profile(old)
+        self.assertEqual(cfg.threshold,50)
+        self.assertTrue(cfg.simulation)
+        self.assertEqual(len(cfg.rules),22)
+        self.assertEqual(sum(r.enabled for r in cfg.fixed.values()),8)
+        self.assertTrue({'example','shop'}<=set(cfg.fixed['suffix'].values))
+        cfg.rules[0].enabled=False
+        self.assertEqual(a.apply_profile(cfg),cfg)
+        self.assertFalse(old.simulation)
+        self.assertFalse(old.rules)
+        for rule in cfg.rules:
+            self.assertFalse(rule.account)
+            for cond in rule.conditions:
+                self.assertNotIn('@',cond.value[1:])
+
+    def test_host_europe(self):
+        box=a.Box(host='imap.example.invalid',login='example',spam='Junk')
+        cfg=a.Config(threshold=3)
+        self.assertIn('X-HE-SPAM-LEVEL',a.HEADER_QUERY)
+        for levels,points in [([],0),(['/'],0),(['++'],2),([' +++ '],3),(['+++++'],5),
+                              (['++','+++'],0),(['3.5'],0),(['+++x'],0)]:
+            mail=a.EmailMessage()
+            mail['Subject']='[SPAM geq5] ++++'
+            mail['X-HE-Spam-Score']='8.9'
+            for level in levels:
+                mail['X-HE-Spam-Level']=level
+            cfg.fixed['hosteurope'].enabled=True
+            result=a.evaluate(cfg,box,mail)
+            self.assertEqual(result['score'],points)
+            self.assertEqual(result['spam'],points>=3)
+            cfg.fixed['hosteurope'].enabled=False
+            self.assertEqual(a.evaluate(cfg,box,mail)['score'],0)

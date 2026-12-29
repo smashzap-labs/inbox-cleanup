@@ -27,19 +27,20 @@ class AddressList(Model):
     entries: list[Entry] = []
 
 
-# Number, name, default points, optional input label, example, initial values.
+# Name, default points, optional input label, example, initial values.
 CATALOG = {
-    'domain': (3, 'Domainmuster', 30, 'Domainmuster', '*.example.org', []),
-    'suffix': (4, 'Unerwünschte Domainendung', 20, 'Endungen', '.example', []),
-    'digits': (5, 'Viele Ziffern im Absender', 8, '', '', []),
-    'random': (6, 'Zufällig wirkender Absender', 12, '', '', []),
-    'hyphens': (8, 'Viele Bindestriche in der Domain', 5, '', '', []),
-    'disposable': (9, 'Wegwerf-Mail-Domain', 25, 'Domains inkl. Unterdomains', 'example.org',
+    'hosteurope': ('Host Europe · Spam-Level', 1, '', '', []),
+    'domain': ('Domainmuster', 30, 'Domainmuster', '*.example.org', []),
+    'suffix': ('Unerwünschte Domainendung', 20, 'Endungen', '.example', []),
+    'digits': ('Viele Ziffern im Absender', 8, '', '', []),
+    'random': ('Zufällig wirkender Absender', 12, '', '', []),
+    'hyphens': ('Viele Bindestriche in der Domain', 5, '', '', []),
+    'disposable': ('Wegwerf-Mail-Domain', 25, 'Domains inkl. Unterdomains', 'example.org',
                    ['mailinator.com','yopmail.com','guerrillamail.com','10minutemail.com','temp-mail.org']),
-    'similar': (10, 'Ähnlichkeit mit geschützten Domains', 35, 'Geschützte Domains', 'example.org', []),
-    'unicode': (11, 'Verwechselbare Unicode-Zeichen', 20, '', '', []),
-    'missing': (13, 'Domain existiert nicht (DNS)', 25, '', '', []),
-    'self': (15, 'Eigene Adresse mit fehlgeschlagener DMARC-Prüfung', 45,
+    'similar': ('Ähnlichkeit mit geschützten Domains', 35, 'Geschützte Domains', 'example.org', []),
+    'unicode': ('Verwechselbare Unicode-Zeichen', 20, '', '', []),
+    'missing': ('Domain existiert nicht (DNS)', 25, '', '', []),
+    'self': ('Eigene Adresse mit fehlgeschlagener DMARC-Prüfung', 45,
              'Zusätzliche eigene Adressen', 'alias@example.org', []),
 }
 SCALED = {'digits', 'random', 'hyphens'}
@@ -53,7 +54,7 @@ class Check(Model):
 
 
 def defaults():
-    return {k:Check(points=v[2], values=v[5]) for k,v in CATALOG.items()}
+    return {k:Check(points=v[1], values=v[4]) for k,v in CATALOG.items()}
 
 
 class Policy(Model):
@@ -67,8 +68,8 @@ class Policy(Model):
             raise ValueError('Unbekannte feste Regel.')
         for key,default in defaults().items():
             rule=self.fixed.setdefault(key,default)
-            name=CATALOG[key][1]
-            if rule.enabled and CATALOG[key][3] and key!='self' and not rule.values:
+            name=CATALOG[key][0]
+            if rule.enabled and CATALOG[key][2] and key!='self' and not rule.values:
                 raise ValueError(name+' – mindestens einen Eintrag ergänzen.')
             for v in rule.values:
                 if not v.strip('.') or re.search(r'\s',v) or (key=='self' and not re.fullmatch(r'[^@]+@[^@]+',v)):
@@ -252,6 +253,16 @@ def evaluate(cfg,box,msg):
             if rule.action!='Punkte':
                 return finish(rule.action=='Spam',rule.name+' · '+rule.action)
 
+    if cfg.fixed['hosteurope'].enabled:
+        levels=msg.get_all('X-HE-Spam-Level',[])
+        if levels:
+            level=str(levels[0]).strip()
+            title=CATALOG['hosteurope'][0]
+            if len(levels)!=1 or not re.fullmatch(r'\++|/',level):
+                record(title,'Mehrdeutiger oder ungültiger X-HE-Spam-Level.',state='offen')
+            elif level!='/':
+                record(title,'X-HE-Spam-Level · '+level,len(level))
+
     if not domain:
         record('Absender','Keine eindeutige Absenderadresse. Domainregeln übersprungen.',state='offen')
     else:
@@ -259,8 +270,8 @@ def evaluate(cfg,box,msg):
         own.update(b.login.casefold() for b in cfg.boxes if '@' in b.login)
         for key,meta in CATALOG.items():
             rule=cfg.fixed[key]
-            if rule.enabled:
+            if key!="hosteurope" and rule.enabled:
                 pts,detail,state=signal(key,rule,local,domain,auth,own)
                 if state:
-                    record(meta[1],detail,pts,state)
+                    record(meta[0],detail,pts,state)
     return finish(score>=cfg.threshold)

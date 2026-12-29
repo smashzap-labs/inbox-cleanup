@@ -1,0 +1,877 @@
+{
+  "fixed": {
+    "domain": {
+      "enabled": true,
+      "points": 50,
+      "sensitivity": 50,
+      "values": [
+        "*.duckdns.org",
+        "*.zohodesk.eu"
+      ]
+    },
+    "suffix": {
+      "enabled": true,
+      "points": 50,
+      "sensitivity": 50,
+      "values": [
+        "shop",
+        "auction",
+        "club",
+        "homes",
+        "host",
+        "lat",
+        "press",
+        "website",
+        "store",
+        "email"
+      ]
+    },
+    "digits": {
+      "enabled": true,
+      "points": 15,
+      "sensitivity": 70,
+      "values": []
+    },
+    "random": {
+      "enabled": true,
+      "points": 20,
+      "sensitivity": 75,
+      "values": []
+    },
+    "hyphens": {
+      "enabled": true,
+      "points": 10,
+      "sensitivity": 55,
+      "values": []
+    },
+    "disposable": {
+      "enabled": true,
+      "points": 50,
+      "sensitivity": 50,
+      "values": [
+        "mailinator.com",
+        "yopmail.com",
+        "guerrillamail.com",
+        "10minutemail.com",
+        "temp-mail.org"
+      ]
+    },
+    "unicode": {
+      "enabled": true,
+      "points": 25,
+      "sensitivity": 50,
+      "values": []
+    },
+    "hosteurope": {
+      "enabled": true,
+      "points": 1
+    }
+  },
+  "rules": [
+    {
+      "enabled": true,
+      "name": "MK · Liste mit Antwort an gmail.com",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "List-Id",
+          "op": "enthält",
+          "value": "<"
+        },
+        {
+          "field": "Reply-To",
+          "op": "enthält",
+          "value": "@gmail.com"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Liste mit Antwort an outlook.com",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "List-Id",
+          "op": "enthält",
+          "value": "<"
+        },
+        {
+          "field": "Reply-To",
+          "op": "enthält",
+          "value": "@outlook.com"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Liste mit Antwort an proton.me",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "List-Id",
+          "op": "enthält",
+          "value": "<"
+        },
+        {
+          "field": "Reply-To",
+          "op": "enthält",
+          "value": "@proton.me"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Gmail ohne sichtbares An",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@gmail.com"
+        },
+        {
+          "field": "To",
+          "op": "enthält nicht",
+          "value": "@"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Werbenamen",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Offiziell"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "-Deal"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Kundengeschenk"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Lidl"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "ALDI"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "HUK-COBURG"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "IKEA"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Doctolib"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "TV-Investoren"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Produktwelt"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Produktaktion"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Gesundheitsumfrage"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Bonus-Team"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Wohlbefinden"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Maxvirol"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Kapsel-Redaktion"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Verschleierung",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "\u00ad"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "\u200b"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "\u200c"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "\u200d"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "\ufeff"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "\u00ad"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "\u200b"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "\u200c"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "\u200d"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "\ufeff"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Falsche Markennamen",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "РауРаІ"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Dіе Нöһlе"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Absender elster",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "elster"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "elster.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Absender Telekom Deutschland",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Telekom Deutschland"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "telekom.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Absender Volksbank",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Volksbank"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "volksbank.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Absender Consorsbank",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Consorsbank"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "consorsbank.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Absender Hanseatic Bank",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Hanseatic Bank"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "hanseaticbank.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Angebote",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Freispiele"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Gratisspins"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Gewinnchance"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Dein Dreh"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Kundenaktion"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "E-Bike"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Handelspartnerschaft"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "AI-SEO"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "B2B-Angebot"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "risikofrei"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Fettverbrennung"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Wohlfühlgewicht"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "LED-Leuchte"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "LED-Deckenleuchte"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Schlafen Sie heute Nacht"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Kapsel vor dem Essen"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Sonderangebot"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "ausgewählt!"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Sofortgewinn"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Druck im Betreff",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Konto wurde gesperrt"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "SecureGo-Update"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Steuerdaten bestätigen"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Gesetzliches EU-Upd"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Verpflichtendes Sicherheit"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Kritische Sicherheits"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Abrechnungsproblem"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Werbeaktionen",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Kapsel verändert"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Kostenlose Teilnahme"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Black-Friday-Shopping"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Mehr Sichtbarkeit für"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Spende interessiert"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "zu Ihrer Website"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Markenrechten"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Wohlfühlroutine"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Verwertungs"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Versteigerung"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Gewinnspiel"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Angebots-guru"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "El Gordo"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Ihr nächster Einkauf"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Rechtsschutz-Vorsorge"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Schmerzfrei"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Wunderwaffe"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Weitere Werbenamen",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Angebots-Guru"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Verlosung"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Potenzbericht"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "TestoB00ST"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Wohlfühlroutine"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Rechtsschutz-Vorsorge"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Lottoland"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Aktuelle_Meldung"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "_Wego6"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Externe Antwortadresse",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Reply-To",
+          "op": "enthält",
+          "value": "@yahoo.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "@yahoo."
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Re:Hallo"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Gmail an Gmail mit Werbebetreff",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@gmail.com"
+        },
+        {
+          "field": "To",
+          "op": "enthält",
+          "value": "@gmail.com"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Sichern Sie sich"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · BGW mit fremder Domain",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "BGW"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "bgw-online.de"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": ".com"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Folgekampagnen – Werbung",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Your SEO Audit"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "website errors preventing"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "schlechte Google-Bewertungen"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Prefabricated Bathroom"
+        },
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "Umfrage ueber Doctolib"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Folgekampagnen – Anzeigenamen",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Docto|ib"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Toilet Cleaner"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "Smart Tracker"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Folgekampagnen – ELSTER",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "Subject",
+          "op": "enthält",
+          "value": "ELSTER-Postfach"
+        },
+        {
+          "field": "From",
+          "op": "enthält nicht",
+          "value": "elster.de"
+        }
+      ]
+    }
+  ]
+}

@@ -93,6 +93,23 @@ class Config(Policy):
                 raise ValueError(f'Tagesbericht – gültige E-Mail-Adresse für {label} eingeben.')
         return self
 
+HEADER_QUERY = '(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID AUTHENTICATION-RESULTS X-HE-SPAM-LEVEL)])'
+PROFILE = json.loads(Path(__file__).with_name('profile.json').read_text(encoding='utf-8'))
+
+def apply_profile(cfg):
+    # Work on a draft. Keep account settings, previous rules and custom domain lists.
+    data=cfg.model_dump()
+    data.update(simulation=True,threshold=50)
+    for key,defaults in PROFILE['fixed'].items():
+        rule=data['fixed'][key]
+        values=rule['values']
+        rule.update(defaults)
+        rule['values']=list(dict.fromkeys(values+rule['values']))
+    names={rule.name for rule in cfg.rules}
+    data['rules'].extend(r for r in PROFILE['rules'] if r['name'] not in names)
+    return validate(Config,data)
+
+
 def status(user,item,info):
     with db() as c:
         c.execute('REPLACE INTO status VALUES(?,?,?)',(user,item,info))
@@ -132,7 +149,7 @@ def scan(m,user,b,cfg,report=False):
     for uid in ids:
         if not last < int(uid) <= end:
             continue
-        parts = checked(m.uid('FETCH',uid,'(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID AUTHENTICATION-RESULTS)])'))
+        parts = checked(m.uid('FETCH',uid,HEADER_QUERY))
         raw = next(p[1] for p in parts if isinstance(p,tuple))
         msg = message_from_bytes(raw,policy=policy.default)
         if report:
@@ -251,7 +268,7 @@ def simulate(m,b,cfg):
     messages=[]
     if total:
         start=max(1,total-cfg.sample+1)
-        parts=checked(m.fetch(f'{start}:{total}','(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT TO REPLY-TO LIST-ID AUTHENTICATION-RESULTS)])'))
+        parts=checked(m.fetch(f'{start}:{total}',HEADER_QUERY))
         for part in parts:
             if not isinstance(part,tuple):
                 continue
@@ -390,7 +407,7 @@ def settings(req:Request):
     cfg=Config.model_validate_json(conf)
     creds=json.loads(cipher.decrypt(blob))
     return dict(name=u,config=cfg.model_dump(),status=stats,
-                catalog={k:dict(number=v[0],name=v[1],label=v[3],example=v[4],scaled=k in SCALED)
+                catalog={k:dict(name=v[0],label=v[2],example=v[3],scaled=k in SCALED)
                          for k,v in CATALOG.items()},
                 folders=[json.loads(lists.get(password_key(b),"[]")) for b in cfg.boxes],
                 ready=[password_key(b) in creds for b in cfg.boxes],smtp='smtp' in creds)
@@ -401,7 +418,7 @@ def validate(model,raw):
     except ValidationError as exc:
         names={'auth_server':'Vertrauenswürdiger Prüfserver','entries':'Eintrag','pattern':'Adressmuster',
                'fixed':'Feste Regel','whitelist':'Whitelist','blacklist':'Blacklist',
-               **{k:v[1] for k,v in CATALOG.items()},'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
+               **{k:v[0] for k,v in CATALOG.items()},'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
                'login':'Login','host':'IMAP-Server','spam':'Spamordner','name':'Name','hour':'Versandstunde',
                'sample':'Anzahl der Testmails','threshold':'Spam-Schwelle','points':'Punkte',
                'smtp':'SMTP-Server','smtp_login':'SMTP-Login','sender':'Absender','recipient':'Empfänger','account':'Postfach'}
@@ -466,6 +483,12 @@ def passwords(data,cfg):
         raise HTTPException(400,'Passwortfelder der Postfächer prüfen.')
     return items
 
+@app.post('/profile')
+def profile(req:Request,data:dict):
+    owner(req)
+    return apply_profile(validate(Config,data))
+
+
 @app.post('/import')
 def draft(req:Request,data:dict):
     owner(req)
@@ -529,5 +552,5 @@ if __name__=='__main__':
     salt=os.urandom(16)
     with db() as c:
         c.execute('INSERT INTO users VALUES(?,?,?,?,?)',(sys.argv[2],salt,digest(pw,salt),
-                  Config().model_dump_json(),cipher.encrypt(b'{}')))
+                  apply_profile(Config()).model_dump_json(),cipher.encrypt(b'{}')))
     print('Konto angelegt.')
