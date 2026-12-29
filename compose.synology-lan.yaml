@@ -1,0 +1,19 @@
+# Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
+services:
+  mailguard:
+    image: ghcr.io/smashzap-labs/inbox-cleanup:latest
+    restart: unless-stopped
+    environment:
+      SECURE_COOKIES: "false"
+    ports:
+      - "192.168.178.100:8098:8098"
+    volumes:
+      - state:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  state:

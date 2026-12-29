@@ -14,3 +14,4 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/container.yml
+!/compose.synology-lan.yaml

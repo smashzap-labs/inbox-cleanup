@@ -460,7 +460,9 @@ def login(data:dict):
     token=secrets.token_urlsafe(32)
     sessions[token]=(data['name'],now+28800)
     res=JSONResponse({})
-    res.set_cookie('mg',token,httponly=True,secure=True,samesite='strict')
+    # Only an explicit opt-in permits HTTP sessions on a trusted LAN.
+    secure=os.getenv('SECURE_COOKIES','true').strip().lower()!='false'
+    res.set_cookie('mg',token,httponly=True,secure=secure,samesite='strict')
     return res
 
 def owner(req):

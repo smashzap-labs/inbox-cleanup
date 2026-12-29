@@ -93,7 +93,7 @@ Nach der ersten Veröffentlichung in den Package settings die Sichtbarkeit prüf
    ```
 
    Das Kennwort wird verdeckt abgefragt. Keine Kennwörter als Kommandozeilenargumente verwenden.
-4. DSM-Reverse-Proxy mit internem HTTPS-Host und gültigem Zertifikat auf HTTP 127.0.0.1 Port 8098 einrichten. Erreichbarkeit auf LAN oder VPN begrenzen. Keine Router-Portfreigabe. Die Sitzung erfordert HTTPS. Nur der lokale Proxy kann den gebundenen Port erreichen.
+4. DSM-Reverse-Proxy mit internem HTTPS-Host und gültigem Zertifikat auf HTTP 127.0.0.1 Port 8098 einrichten. Erreichbarkeit auf LAN oder VPN begrenzen. Keine Router-Portfreigabe. Die Standardkonfiguration verwendet Secure-Cookies und bindet nur an die Loopback-Adresse. Für direkten HTTP-Zugriff siehe die LAN-Variante unten.
 5. Anmelden, Postfächer und Regeln speichern. Spamordner aus der IMAP-Liste wählen. IMAP über TLS auf 993, im Live-Modus ist MOVE erforderlich. Die Anzeige dekodiert IMAP-Ordnernamen in Modified UTF-7. Ein gültiges Spamziel vor Live-Betrieb im Bericht prüfen.
 6. SMTP optional auf Port 465 mit direktem TLS. Als Absender eine gültige E-Mail-Adresse eintragen. Für einen abweichenden Benutzernamen (etwa bei Host Europe) den optionalen SMTP-Login ausfüllen. Ohne Angabe verwendet MailGuard wie bisher die Absenderadresse zur Anmeldung. Nach Wechsel von Server oder Anmeldename das SMTP-Passwort erneut eingeben. Für Gmail ist derzeit ein unterstütztes App-Passwort erforderlich, kein OAuth. Konten ohne diese Möglichkeit sind noch nicht kompatibel. Siehe [Google-Hilfe](https://support.google.com/mail/answer/185833?hl=de).
 7. Erste Prüfung abwarten, Status aktualisieren, eine harmlose Testmail mit eindeutigem Betreff schicken und die passende Testregel in der Simulation kontrollieren. Erst danach mit einer weiteren neuen Testmail Live prüfen. Im Fehlerfall Host, Zugangsdaten, Ordner und Serverunterstützung kontrollieren.
@@ -116,3 +116,18 @@ python -m unittest -v
 ```
 
 Die Tests verwenden künstliche Daten und simulierte Mailserver. Docker-Build, Synology, echte IMAP-Server und Browser müssen vor Produktivbetrieb separat geprüft werden. Keine automatische Spamerkennung, keine OAuth-Anmeldung, keine verschachtelten Regelgruppen, keine Analyse von Mailinhalten und keine Statistik-Historie in dieser Alpha.
+
+## Synology im privaten LAN ohne Reverse Proxy
+
+Die [LAN-Vorlage](compose.synology-lan.yaml) ist für den direkten Zugriff über HTTP gedacht. Vor dem Einsatz die Beispieladresse 192.168.178.100 durch die tatsächliche, möglichst feste IPv4-Adresse der Synology im Heimnetz ersetzen. Bei einem bestehenden Projekt die folgenden beiden Abschnitte unter `services.mailguard` in die bisherige YAML übernehmen. Die alte Portzuordnung ersetzen, alle übrigen Einstellungen und das Volume behalten.
+
+```yaml
+    environment:
+      SECURE_COOKIES: "false"
+    ports:
+      - "192.168.178.100:8098:8098"
+```
+
+Im Container Manager das aktuelle Image herunterladen und das bestehende Projekt mit der geänderten YAML neu bereitstellen. Aufruf im Browser über http://192.168.178.100:8098 mit der eigenen NAS-Adresse. Bei einem schon vorhandenen Secure-Cookie gegebenenfalls die Website-Daten für diesen Host löschen oder ein privates Fenster verwenden.
+
+HTTP überträgt Anmeldedaten, Sitzung und Eingaben inklusive Postfachkennwörtern unverschlüsselt. Zugriff auf TCP 8098 am Netzwerk auf vertrauenswürdige Geräte beschränken, keine Portweiterleitung einrichten. Die IP-Bindung allein filtert keine Quelladressen. Nur der explizite Wert `false` deaktiviert das Secure-Attribut. HttpOnly und SameSite=Strict bleiben gesetzt. Für HTTPS die ursprüngliche Loopback-Zuordnung wiederherstellen und SECURE_COOKIES entfernen.

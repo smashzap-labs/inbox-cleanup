@@ -396,3 +396,27 @@ class PreviewServer:
                 header+=f'Message-ID: <{mid}@example.invalid>\r\n'
             parts.append((f'{i} (INTERNALDATE "{day:02}-Jan-2026 12:00:00 +0000"'.encode(),header.encode()))
         return 'OK',parts
+
+class CookieTests(unittest.TestCase):
+    def test_http_opt_in(self):
+        from fastapi.testclient import TestClient
+        with a.db() as c:
+            c.execute('INSERT INTO users VALUES(?,?,?,?,?)',('cookie',b'salt',a.digest('dummy',b'salt'),
+                      a.Config().model_dump_json(),a.cipher.encrypt(b'{}')))
+        for value,allowed in [(None,False),('true',False),('typo',False),('false',True)]:
+            with self.subTest(value=value),patch.dict(os.environ):
+                if value is None:
+                    os.environ.pop('SECURE_COOKIES',None)
+                else:
+                    os.environ['SECURE_COOKIES']=value
+                client=TestClient(a.app,base_url='http://192.0.2.1:8098',headers={'X-MailGuard':'1'})
+                response=client.post('/login',json={'name':'cookie','password':'dummy'})
+                self.assertEqual(response.status_code,200)
+                attrs=response.headers['set-cookie'].lower().split('; ')
+                self.assertEqual('secure' in attrs,not allowed)
+                self.assertIn('httponly',attrs)
+                self.assertIn('samesite=strict',attrs)
+                self.assertEqual(client.get('/settings').status_code,200 if allowed else 401)
+                if allowed:
+                    client.post('/logout')
+                    self.assertEqual(client.get('/settings').status_code,401)
