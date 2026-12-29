@@ -70,16 +70,21 @@ docker compose exec mailguard python app.py adduser demo
 
 [http://localhost:8098](http://localhost:8098) in Edge oder Chrome öffnen. Für lokale Entwicklung genau localhost verwenden, damit der Browser das Secure-Cookie akzeptiert. Nach Änderungen erneut `docker compose up -d --build` ausführen. Die lokale compose.yaml baut aus dem Arbeitsverzeichnis. Mit `docker compose down` stoppen. Das Volume bleibt erhalten.
 
+## Automatischer Container-Build
+
+[GitHub Actions](https://github.com/smashzap-labs/inbox-cleanup/actions/workflows/container.yml) testet bei jedem Push auf main das AMD64-Image und den Start der Weboberfläche. Danach veröffentlicht die Pipeline ein gemeinsames Image für Linux AMD64 und ARM64 in der [GitHub Container Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Manuell über „Run workflow“ auf main starten. Das integrierte GITHUB_TOKEN benötigt Schreibzugriff auf Packages.
+
+Nach der ersten Veröffentlichung in den Package settings die Sichtbarkeit prüfen. Für Downloads ohne Anmeldung muss das Paket öffentlich sein. Der Tag latest verweist auf den letzten erfolgreichen Build. Für einen bestimmten Stand kann in Compose statt latest der Tag sha- gefolgt von der vollständigen Commit-ID stehen.
+
 ## Synology Container Manager
 
-1. [compose.synology.yaml](https://raw.githubusercontent.com/smashzap-labs/inbox-cleanup/main/compose.synology.yaml) in einem eigenen NAS-Projektordner als `compose.yaml` speichern. Diese Variante verwendet den öffentlichen Git-Branch main als Build-Kontext. Zum Bauen benötigt das NAS Internet und einen Docker-Builder mit Git-Unterstützung.
-2. In Container Manager ein Projekt aus diesem Ordner erstellen, bauen und starten. Alternativ per SSH im Projektordner ausführen.
+1. [compose.synology.yaml](https://raw.githubusercontent.com/smashzap-labs/inbox-cleanup/main/compose.synology.yaml) als docker-compose.yml speichern. Auf dem NAS sind weder Git noch ein lokaler Build nötig.
+2. Unter Projekt → Erstellen den Projektordner wählen, die YAML-Datei hochladen und starten. Bei vorhandener Installation im gleichen Projekt die YAML-Konfiguration aktualisieren und das Volume state behalten. Nicht das Projekt löschen. Für spätere Updates das aktuelle Image herunterladen und das Projekt damit neu bereitstellen. Ein Neustart allein lädt keine Updates. Alternativ per SSH im Projektordner mit der als docker-compose.yml gespeicherten Datei ausführen.
 
    ```sh
-   docker compose up -d --build
+   docker compose pull
+   docker compose up -d
    ```
-
-   Für Updates erneut bauen. Ein normaler Neustart verwendet das vorhandene Image. Änderungen an der Compose-Datei selbst separat übernehmen. Bei fehlender Git-Unterstützung das Repository auf das NAS kopieren und die lokale compose.yaml verwenden. Dann vor jedem Update die Quellen aktualisieren.
 
 3. In der interaktiven Konsole des laufenden Containers im Verzeichnis /app für jeden Nutzer einmal `python app.py adduser NAME` aufrufen. NAME durch einen frei gewählten Login ersetzen. Alternativ vom Projektordner per SSH ausführen.
 

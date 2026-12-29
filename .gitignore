@@ -11,3 +11,6 @@
 !/compose.synology.yaml
 !/scoring.py
 !/profile.json
+!/.github/
+!/.github/workflows/
+!/.github/workflows/container.yml
