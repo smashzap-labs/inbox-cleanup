@@ -13,7 +13,7 @@ input:disabled,select:disabled{background:#e5ebef;color:#536572;opacity:1}.bad{c
 <section><h2>Postfächer</h2><p>IMAP über TLS · Port 993. „Ordner aktualisieren“ lädt die Serverliste. Bei geändertem Login oder Server das Passwort neu eingeben.</p><div id="boxes"></div><button id="addbox">+ Postfach</button></section>
 <section><h2>Regeln</h2><div class="row" id="options"></div><p>Regeln laufen von oben nach unten. „Spam“ und „Erlauben“ beenden die Prüfung. Sonst entscheidet die Punktesumme.</p><div id="rules"></div><button id="addrule">+ Regel</button></section>
 <section id="trial"><h2>Simulation im Posteingang</h2><p>Prüft die neuesten Mails je Postfach mit den Regeln aus dem Formular. Der Test verändert weder Nachrichten noch Prüfstände. Der gespeicherte Hintergrundmodus läuft weiter.</p><div class="row"><div id="size"></div><button id="simulate">Jetzt simulieren</button></div><div id="results"></div></section>
-<section><h2>Tagesbericht</h2><p>Eine gemeinsame E-Mail je Nutzer. SMTP über TLS · Port 465. Zum Deaktivieren Server leer lassen.</p><div id="report" class="row"></div></section>
+<section><h2>Tagesbericht</h2><p>Ist der SMTP-Login identisch mit der Absenderadresse, lass ihn leer. Bei Host Europe kannst du hier deinen Postfachnamen eintragen. SMTP über TLS · Port 465. Zum Deaktivieren Server leer lassen.</p><div id="report" class="row"></div></section>
 <section><h2>Konfiguration</h2><p>JSON enthält Adressen und Regeln. Privat aufbewahren. Beim Import werden eigene Einstellungen ersetzt und Zugangsdaten entfernt.</p><div class="row"><button id="backup">Gespeicherten Stand exportieren</button><button id="restore">Importieren</button></div><input type="file" id="file" accept=".json" style="display:none"></section>
 <footer><button id="save" class="primary">Änderungen speichern</button><output role="alert" id="note"></output></footer></div></main>
 <script>
@@ -149,7 +149,9 @@ function render(){
  btn(bar,'Regel entfernen',()=>{c.rules.splice(i,1);render()})
  })
  const p=$('report')
- field(p,c,'smtp','SMTP-Server');field(p,c,'sender','Absender / Login');field(p,c,'recipient','Empfänger')
+ field(p,c,'smtp','SMTP-Server');field(p,c,'sender','Absenderadresse','email')
+ field(p,c,'smtp_login','SMTP-Login (optional)').placeholder='Wie Absenderadresse'
+ field(p,c,'recipient','Empfänger','email')
  field(p,c,'hour','Stunde (0–23)','number')
  const e=field(p,{pw:smtpKey},'pw',s.smtp?'Passwort gespeichert':'SMTP-Passwort','password')
  e.oninput=()=>smtpKey=e.value

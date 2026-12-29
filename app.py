@@ -75,9 +75,14 @@ class Config(Model):
     rules: list[Rule] = []
     threshold: int = Field(default=50,ge=1,le=500)
     smtp: str = Field(default='',pattern=r'^[A-Za-z0-9.-]*$')
+    smtp_login: str = Field(default='',pattern=r'^[^\x00-\x1f\x7f]*$')
     sender: str = ''
     recipient: str = ''
     hour: int = Field(default=7,ge=0,le=23)
+
+    @property
+    def smtp_user(self):
+        return self.smtp_login or self.sender
 
     @model_validator(mode='after')
     def check(self):
@@ -308,7 +313,7 @@ def daily(user,cfg,creds,now):
         mail.set_content('\n\n'.join(chunks) or 'Keine neuen Spam-Mails seit dem letzten Prüfstand.')
         check_host(cfg.smtp)
         with smtplib.SMTP_SSL(cfg.smtp,465,timeout=20,context=ssl.create_default_context()) as s:
-            s.login(cfg.sender,creds['smtp'])
+            s.login(cfg.smtp_user,creds['smtp'])
             s.send_message(mail)
         with db() as c:
             c.executemany('REPLACE INTO cursors VALUES(?,?,?,?)',commits)
@@ -411,7 +416,7 @@ def validate(model,raw):
         names={'boxes':'Postfach','rules':'Regel','conditions':'Bedingung','value':'Suchtext',
                'login':'Login','host':'IMAP-Server','spam':'Spamordner','name':'Name','hour':'Versandstunde',
                'sample':'Anzahl der Testmails','threshold':'Spam-Schwelle','points':'Punkte',
-               'smtp':'SMTP-Server','sender':'Absender','recipient':'Empfänger','account':'Postfach'}
+               'smtp':'SMTP-Server','smtp_login':'SMTP-Login','sender':'Absender','recipient':'Empfänger','account':'Postfach'}
         errors=[]
         for err in exc.errors(include_input=False)[:8]:
             path=' '.join(str(x+1) if isinstance(x,int) else names.get(x,x) for x in err['loc'])
@@ -500,9 +505,11 @@ def update(u,data):
                     raise HTTPException(400,f'Postfach {i} ({b.login}) – '+report_error(u,b,exc))
             creds[k]=pw
         if cfg.smtp:
-            same=(old.smtp,old.sender)==(cfg.smtp,cfg.sender)
+            same=(old.smtp,old.smtp_user)==(cfg.smtp,cfg.smtp_user)
             pw=data.get('smtpPassword') or (same and prev.get('smtp'))
             if not pw:
+                if not same and prev.get('smtp'):
+                    raise HTTPException(400,'Tagesbericht – Server oder SMTP-Login geändert. SMTP-Passwort erneut eingeben.')
                 raise HTTPException(400,'Tagesbericht – SMTP-Passwort fehlt.')
             creds['smtp']=pw
         with db() as c:

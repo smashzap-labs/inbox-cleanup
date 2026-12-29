@@ -176,3 +176,31 @@ class Tests(unittest.TestCase):
             self.assertEqual(error.status_code,400)
             self.assertIn('Spamordner',error.json()['detail'])
             self.assertEqual(client.get('/settings').json()['config']['boxes'][0]['spam'],'Junk')
+
+    def test_smtp_login_and_from(self):
+        data=dict(smtp='smtp.example.invalid',sender='from@example.invalid',recipient='to@example.invalid')
+        for user,login in [('separate','mailbox123'),('legacy','')]:
+            cfg=a.Config(**data,**({'smtp_login':login} if login else {}))
+            with patch.object(a,'check_host'),patch.object(a.smtplib,'SMTP_SSL') as smtp:
+                a.daily(user,cfg,{'smtp':'dummy'},datetime(2025,1,1,8))
+                server=smtp.return_value.__enter__.return_value
+                server.login.assert_called_once_with(login or cfg.sender,'dummy')
+                msg=server.send_message.call_args.args[0]
+                self.assertEqual(msg['From'],cfg.sender)
+                self.assertEqual(msg['To'],cfg.recipient)
+
+    def test_smtp_password_binding(self):
+        with a.db() as c:
+            c.execute('INSERT INTO users VALUES(?,?,?,?,?)',('smtp',b'',b'',
+                      a.Config().model_dump_json(),a.cipher.encrypt(b'{}')))
+        cfg=dict(smtp='smtp.example.invalid',sender='from@example.invalid',
+                 recipient='to@example.invalid',smtp_login='mailbox123')
+        a.update('smtp',dict(config=cfg,smtpPassword='dummy'))
+        cfg['sender']='alias@example.invalid'
+        a.update('smtp',dict(config=cfg))
+        self.assertEqual(a.previous('smtp')[1]['smtp'],'dummy')
+        cfg['smtp_login']='mailbox456'
+        with self.assertRaises(a.HTTPException) as err:
+            a.update('smtp',dict(config=cfg))
+        self.assertIn('erneut eingeben',err.exception.detail)
+        self.assertEqual(a.previous('smtp')[0].smtp_user,'mailbox123')
