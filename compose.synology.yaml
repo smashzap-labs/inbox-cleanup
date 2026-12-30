@@ -1,6 +1,6 @@
 services:
   mailguard:
-    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.1
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
     restart: unless-stopped
     ports:
       - "127.0.0.1:8098:8098"

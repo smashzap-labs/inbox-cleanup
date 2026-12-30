@@ -32,7 +32,7 @@ MailGuard ist für Linux auf AMD64 und ARM64 verfügbar. Docker lädt das passen
 # Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
 services:
   mailguard:
-    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.1
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
     restart: unless-stopped
     environment:
       SECURE_COOKIES: "false"
@@ -81,9 +81,50 @@ docker compose exec mailguard python app.py adduser demo
 
 Gib das Passwort zweimal ein. Die Eingabe bleibt unsichtbar. Ab Version **0.5.1** sind mindestens **8 Zeichen** erforderlich. Version 0.5.0 verlangt noch 12. Verwende ein langes, einzigartiges Passwort. Sobald „Konto angelegt.“ erscheint, kannst du dich unter der gewählten Adresse anmelden. Wiederhole den Befehl mit einem anderen Namen für jeden weiteren Benutzer.
 
-### Passwörter verwalten
+### MailGuard-Passwort ändern
 
-- **MailGuard-Anmeldung** – Derzeit gibt es keine Funktion zum Ändern oder Zurücksetzen des lokalen Passworts. Ein erneuter Aufruf von `adduser` mit demselben Namen lässt das Konto unverändert. Bestehende Passwörter bleiben beim Update gültig.
+Ab **0.5.2** verwaltest du bestehende Konten im Terminal des laufenden Containers. Ersetze in den Beispielen `demo` durch den genauen Benutzernamen. Beide Verwaltungsbefehle funktionieren **ohne bisheriges Passwort** und stehen nur über die Kommandozeile zur Verfügung. Beschränke den Zugriff auf das Container-Terminal auf vertrauenswürdige Administratoren. Wer dort Befehle ausführen kann, kann ein Konto löschen oder das Passwort neu setzen und sich anschließend mit diesem Konto anmelden.
+
+Im Container-Terminal unter DSM ausführen:
+
+```sh
+cd /app
+python app.py passwd demo
+```
+
+Alternativ im Projektordner auf dem Docker-Host:
+
+```sh
+docker compose exec mailguard python app.py passwd demo
+```
+
+1. Prüfe den angezeigten Benutzernamen.
+2. Gib das neue Passwort mit mindestens acht Zeichen zweimal verdeckt ein.
+3. Melde dich nach der Bestätigung im Browser erneut an. Alle bisherigen Sitzungen dieses Kontos verlieren den Zugriff. Regeln, Postfächer und gespeicherte Mailserver-Kennwörter bleiben erhalten.
+
+Auch bei einem vergessenen Passwort verwendest du `passwd`. Der Befehl `adduser` überschreibt kein bestehendes Konto.
+
+### Benutzer löschen
+
+**Die Löschung ist dauerhaft.** Sie entfernt das lokale MailGuard-Konto einschließlich der Regeln, gespeicherten Zugangsdaten, Ordnerlisten, Berichts- und Prüfstände. Andere Benutzer sowie die Postfächer und E-Mails beim Anbieter bleiben erhalten. Bereits erstellte Exporte und Sicherungen bleiben ebenfalls bestehen. Falls du die Konfiguration später wieder benötigst, exportiere sie vor der Löschung.
+
+Im Container-Terminal unter DSM ausführen:
+
+```sh
+cd /app
+python app.py deluser demo
+```
+
+Alternativ im Projektordner auf dem Docker-Host:
+
+```sh
+docker compose exec mailguard python app.py deluser demo
+```
+
+Tippe den Benutzernamen zur Bestätigung exakt ein. Es wird kein Passwort abgefragt. Eine abweichende Eingabe bricht den Vorgang ab. Passwortänderung und Löschung warten gegebenenfalls auf laufende Prüfungen dieses Kontos. Nach der Erfolgsmeldung ist kein Container-Neustart nötig.
+
+### Gespeicherte Mailserver-Passwörter aktualisieren
+
 - **IMAP** – Ändere das Passwort beim Mailanbieter. Öffne danach in MailGuard **Postfächer → Bearbeiten**, trage das neue Passwort ein, klicke auf **Verbindung testen & übernehmen** und speichere die Änderungen.
 - **SMTP** – Aktualisiere das Kennwort separat im Passwortfeld unter **Tagesbericht** und speichere. Das gilt auch, wenn IMAP und SMTP beim Anbieter dasselbe Kennwort verwenden.
 
@@ -93,10 +134,10 @@ Neue Benutzer starten in der Simulation. Richte unter [Postfächer und Simulatio
 
 ## Updates
 
-Für ein Update von 0.5.0 auf 0.5.1 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
+Für ein Update von 0.5.1 auf 0.5.2 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
 
 ```yaml
-image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.1
+image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
 ```
 
 1. Wähle die gewünschte veröffentlichte Versionsnummer in der [Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Sichere deine Konfiguration vor dem Update.

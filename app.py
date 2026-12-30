@@ -1,4 +1,5 @@
 import base64
+import fcntl
 from pydantic import ValidationError
 import os, ssl, time, sqlite3, json, imaplib, smtplib, hashlib, secrets, sys, getpass
 import threading, re, ipaddress, socket
@@ -11,7 +12,7 @@ from email import policy, message_from_bytes
 from email.message import EmailMessage
 from typing import Literal
 from cryptography.fernet import Fernet
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import Field, model_validator
 from scoring import Policy, Model, CATALOG, SCALED, evaluate
@@ -402,6 +403,16 @@ locks = {}
 def lock(user):
     return locks.setdefault(user,threading.Lock())
 
+@contextmanager
+def account_access(name,exclusive=False):
+    # The CLI and the worker run in different processes. Readers finish before
+    # deletion so no in-flight check can re-create the deleted account's data.
+    key=hashlib.sha256(name.encode()).hexdigest()
+    with (root/('account-'+key+'.lock')).open('a') as handle:
+        fcntl.flock(handle,fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+
+
 def worker(stop):
     while not stop.is_set():
         with db() as c:
@@ -409,10 +420,13 @@ def worker(stop):
         for (u,) in names:
             if stop.is_set():
                 return
-            with lock(u):
+            with account_access(u),lock(u):
                 try:
                     with db() as c:
-                        conf,blob = c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
+                        row=c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
+                    if not row:
+                        continue
+                    conf,blob=row
                     daily(u,Config.model_validate_json(conf),json.loads(cipher.decrypt(blob)),datetime.now(ZoneInfo('Europe/Berlin')))
                 except Exception as e:
                     status(u,'Versand','Fehler · '+explain(e))
@@ -458,18 +472,30 @@ def login(data:dict):
     if not row or not secrets.compare_digest(row[1],digest(str(data.get('password')),row[0])):
         raise HTTPException(403)
     token=secrets.token_urlsafe(32)
-    sessions[token]=(data['name'],now+28800)
+    sessions[token]=(str(data['name']),now+28800,row[0])
     res=JSONResponse({})
     # Only an explicit opt-in permits HTTP sessions on a trusted LAN.
     secure=os.getenv('SECURE_COOKIES','true').strip().lower()!='false'
     res.set_cookie('mg',token,httponly=True,secure=secure,samesite='strict')
     return res
 
-def owner(req):
-    u,until=sessions.get(req.cookies.get('mg'),(None,0))
-    if until<time.time():
+def owner(req:Request):
+    token=req.cookies.get('mg')
+    session=sessions.get(token)
+    if not session or session[1]<=time.time():
+        sessions.pop(token,None)
         raise HTTPException(401)
-    return u
+    user,_,salt=session
+    with account_access(user):
+        # A fresh salt invalidates old sessions across CLI processes, including
+        # a deleted and subsequently re-created account with the same name.
+        with db() as c:
+            valid=c.execute('SELECT 1 FROM users WHERE name=? AND salt=?',(user,salt)).fetchone()
+        if not valid:
+            sessions.pop(token,None)
+            raise HTTPException(401)
+        yield user
+
 
 @app.post('/logout')
 def logout(req:Request):
@@ -477,8 +503,7 @@ def logout(req:Request):
     return {}
 
 @app.get('/settings')
-def settings(req:Request):
-    u=owner(req)
+def settings(u:str=Depends(owner)):
     with db() as c:
         conf,blob=c.execute('SELECT config,creds FROM users WHERE name=?',(u,)).fetchone()
         lists=dict(c.execute("SELECT account,items FROM folder_cache WHERE owner=?",(u,)))
@@ -527,8 +552,7 @@ def report_error(u,b,exc):
     return message
 
 @app.post('/folders')
-def list_folders(req:Request,data:dict):
-    u=owner(req)
+def list_folders(data:dict,u:str=Depends(owner)):
     b=validate(Box,dict(host=data.get('host',''),login=data.get('login',''),spam='Spam'))
     pw=data.get('password') or previous(u)[1].get(password_key(b))
     try:
@@ -541,8 +565,7 @@ def list_folders(req:Request,data:dict):
         raise HTTPException(400,report_error(u,b,exc))
 
 @app.post('/simulate')
-def preview(req:Request,data:dict):
-    u=owner(req)
+def preview(data:dict,u:str=Depends(owner)):
     cfg=validate(Config,data.get('config'))
     if not cfg.simulation or not cfg.boxes:
         raise HTTPException(400,'Simulation auswählen und mindestens ein Postfach einrichten.')
@@ -563,14 +586,12 @@ def passwords(data,cfg):
     return items
 
 @app.post('/profile')
-def profile(req:Request,data:dict):
-    owner(req)
+def profile(data:dict,u:str=Depends(owner)):
     return apply_profile(validate(Config,data))
 
 
 @app.post('/import')
-def draft(req:Request,data:dict):
-    owner(req)
+def draft(data:dict,u:str=Depends(owner)):
     cfg=validate(Config,data)
     cfg.simulation=True
     return cfg
@@ -615,9 +636,9 @@ def update(u,data):
                       (cfg.model_dump_json(),cipher.encrypt(json.dumps(creds).encode()),u))
 
 @app.post('/settings')
-def save(req:Request,data:dict):
+def save(data:dict,u:str=Depends(owner)):
     try:
-        update(owner(req),data)
+        update(u,data)
     except sqlite3.Error:
         raise HTTPException(503,'Datenbank nicht beschreibbar. Speicherplatz und Volume-Berechtigungen prüfen.')
     return {}
@@ -625,22 +646,67 @@ def save(req:Request,data:dict):
 MIN_PASSWORD_LENGTH = 8
 
 
-def add_user(name):
-    pw=getpass.getpass(f'Passwort (mind. {MIN_PASSWORD_LENGTH} Zeichen): ')
+def new_password():
+    pw=getpass.getpass(f'Neues Passwort (mind. {MIN_PASSWORD_LENGTH} Zeichen): ')
     if len(pw)<MIN_PASSWORD_LENGTH:
         sys.exit(f'Das Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen enthalten.')
     if pw!=getpass.getpass('Wiederholen: '):
         sys.exit('Die Passwörter stimmen nicht überein.')
     salt=os.urandom(16)
+    return salt,digest(pw,salt)
+
+
+def add_user(name):
+    salt,hashed=new_password()
     with db() as c:
         result=c.execute('INSERT INTO users VALUES(?,?,?,?,?) ON CONFLICT(name) DO NOTHING',
-                         (name,salt,digest(pw,salt),apply_profile(Config()).model_dump_json(),cipher.encrypt(b'{}')))
+                         (name,salt,hashed,apply_profile(Config()).model_dump_json(),cipher.encrypt(b'{}')))
         if not result.rowcount:
             sys.exit('Dieses Konto existiert bereits. Das Passwort bleibt unverändert.')
     print('Konto angelegt.')
 
 
+def account_version(name):
+    # Snapshot before prompting so a concurrent change or re-creation aborts the command.
+    with db() as c:
+        row=c.execute('SELECT salt FROM users WHERE name=?',(name,)).fetchone()
+    if not row:
+        sys.exit('Konto nicht gefunden. Keine Änderung.')
+    return row[0]
+
+
+def change_password(name):
+    old_salt=account_version(name)
+    print(f'MailGuard-Passwort für {name} neu setzen.')
+    salt,hashed=new_password()
+    with account_access(name,exclusive=True),db() as c:
+        result=c.execute('UPDATE users SET salt=?,hash=? WHERE name=? AND salt=?',
+                         (salt,hashed,name,old_salt))
+        if not result.rowcount:
+            sys.exit('Konto wurde zwischenzeitlich geändert. Bitte erneut versuchen.')
+    print('Passwort geändert. Bitte im Browser neu anmelden.')
+
+
+def delete_user(name):
+    old_salt=account_version(name)
+    print('Das lokale Konto mit Regeln, Zugangsdaten und Prüfständen wird dauerhaft gelöscht.')
+    if input('Zur Bestätigung den Benutzernamen erneut eingeben: ')!=name:
+        sys.exit('Abgebrochen. Konto bleibt erhalten.')
+    with account_access(name,exclusive=True),db() as c:
+        result=c.execute('DELETE FROM users WHERE name=? AND salt=?',(name,old_salt))
+        if not result.rowcount:
+            sys.exit('Konto wurde zwischenzeitlich geändert. Bitte erneut versuchen.')
+        c.execute('DELETE FROM status WHERE owner=?',(name,))
+        c.execute('DELETE FROM cursors WHERE owner=?',(name,))
+        c.execute('DELETE FROM folder_cache WHERE owner=?',(name,))
+    print('Lokales Konto gelöscht. Postfächer beim Anbieter bleiben erhalten.')
+
+
 if __name__=='__main__':
-    if len(sys.argv)!=3 or sys.argv[1]!='adduser' or not re.fullmatch(r'[\w.-]{1,48}',sys.argv[2]):
-        sys.exit('python app.py adduser NAME')
-    add_user(sys.argv[2])
+    commands={'adduser':add_user,'passwd':change_password,'deluser':delete_user}
+    if len(sys.argv)!=3 or sys.argv[1] not in commands or not re.fullmatch(r'[\w.-]{1,48}',sys.argv[2]):
+        sys.exit('python app.py {adduser|passwd|deluser} NAME')
+    try:
+        commands[sys.argv[1]](sys.argv[2])
+    except (EOFError,KeyboardInterrupt):
+        sys.exit('Abgebrochen.')

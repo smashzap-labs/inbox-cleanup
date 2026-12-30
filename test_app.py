@@ -437,3 +437,54 @@ class AccountTests(unittest.TestCase):
         with a.db() as c:
             salt,stored=c.execute("SELECT salt,hash FROM users WHERE name='eight-test'").fetchone()
         self.assertEqual(stored,a.digest('a'*8,salt))
+
+class AccountManagementTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        self.client=TestClient(a.app,base_url='https://localhost',headers={'X-MailGuard':'1'})
+        self.name=self._testMethodName
+        with patch.object(a.getpass,'getpass',return_value='old-test'):
+            a.add_user(self.name)
+
+    def login(self,pw):
+        return self.client.post('/login',json={'name':self.name,'password':pw}).status_code
+
+    def test_change_password(self):
+        before=a.previous(self.name)
+        self.assertEqual(self.login('old-test'),200)
+        with patch.object(a.getpass,'getpass',side_effect=['new-test','new-test']):
+            a.change_password(self.name)
+        self.assertEqual(self.client.get('/settings').status_code,401)
+        self.assertEqual(self.login('old-test'),403)
+        self.assertEqual(self.login('new-test'),200)
+        self.assertEqual(a.previous(self.name),before)
+
+    def test_unknown_user_and_cancellation(self):
+        for command in [a.change_password,a.delete_user]:
+            with patch.object(a.getpass,'getpass',side_effect=AssertionError), self.assertRaisesRegex(SystemExit,'nicht gefunden'):
+                command('nonexistent')
+        with patch.object(a.getpass,'getpass',side_effect=AssertionError),patch('builtins.input',return_value='other'),self.assertRaisesRegex(SystemExit,'Abgebrochen'):
+            a.delete_user(self.name)
+        with patch.object(a.getpass,'getpass',side_effect=['short']),self.assertRaisesRegex(SystemExit,'mindestens 8'):
+            a.change_password(self.name)
+        self.assertEqual(self.login('old-test'),200)
+
+    def test_delete_isolated_and_session_revoked(self):
+        self.assertEqual(self.login('old-test'),200)
+        other='other-user'
+        with patch.object(a.getpass,'getpass',return_value='other-pw'):
+            a.add_user(other)
+        with a.db() as c:
+            for name in (self.name,other):
+                c.execute('INSERT INTO status VALUES(?,?,?)',(name,'Bericht','today'))
+                c.execute('INSERT INTO folder_cache VALUES(?,?,?)',(name,'box','[]'))
+                c.execute('INSERT INTO cursors VALUES(?,?,?,?)',(name,'folder','1',3))
+        with patch.object(a.getpass,'getpass',side_effect=AssertionError),patch('builtins.input',return_value=self.name):
+            a.delete_user(self.name)
+        with a.db() as c:
+            for table,column in [('users','name'),('cursors','owner'),('status','owner'),('folder_cache','owner')]:
+                rows=c.execute(f'SELECT {column} FROM {table} WHERE {column} IN (?,?)',(self.name,other)).fetchall()
+                self.assertEqual(rows,[(other,)])
+        with patch.object(a.getpass,'getpass',return_value='old-test'):
+            a.add_user(self.name)
+        self.assertEqual(self.client.get('/settings').status_code,401)
