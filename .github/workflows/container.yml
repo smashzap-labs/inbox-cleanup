@@ -24,10 +24,26 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(cat VERSION)
+          [[ "$base" =~ ^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]
+          anchor=$(git log -1 --first-parent --format=%H -- VERSION)
+          count=$(git rev-list --first-parent --count "$anchor..HEAD")
+          patch=${base##*.}
+          version="${base%.*}.$((patch + count))"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "MailGuard image: ghcr.io/$GITHUB_REPOSITORY:$version" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate Compose and test the local image
         run: |
           docker compose -f compose.synology.yaml config --quiet
+          docker compose -f compose.synology-lan.yaml config --quiet
           docker build --pull -t mailguard:test .
           docker run --rm --network none \
             -v "$PWD/test_app.py:/app/test_app.py:ro" \
@@ -51,16 +67,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Protect existing release tags on reruns
+        id: release
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>inspect.err; then
+            echo "Already published $IMAGE. Keeping existing tags."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif ! grep -Eiq 'not found|manifest unknown|404' inspect.err; then
+            cat inspect.err >&2
+            exit 1
+          fi
       - name: Publish multi-platform image
+        if: steps.release.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
             ghcr.io/${{ github.repository }}:latest
             ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
           labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha

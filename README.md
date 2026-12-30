@@ -1,4 +1,4 @@
-# inbox-cleanup · MailGuard 0.4 Alpha
+# inbox-cleanup · MailGuard 0.5 Alpha
 
 connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
 
@@ -75,6 +75,12 @@ docker compose exec mailguard python app.py adduser demo
 [GitHub Actions](https://github.com/smashzap-labs/inbox-cleanup/actions/workflows/container.yml) testet bei jedem Push auf main das AMD64-Image und den Start der Weboberfläche. Danach veröffentlicht die Pipeline ein gemeinsames Image für Linux AMD64 und ARM64 in der [GitHub Container Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Manuell über „Run workflow“ auf main starten. Das integrierte GITHUB_TOKEN benötigt Schreibzugriff auf Packages.
 
 Nach der ersten Veröffentlichung in den Package settings die Sichtbarkeit prüfen. Für Downloads ohne Anmeldung muss das Paket öffentlich sein. Der Tag latest verweist auf den letzten erfolgreichen Build. Für einen bestimmten Stand kann in Compose statt latest der Tag sha- gefolgt von der vollständigen Commit-ID stehen.
+
+### Versionierte Images
+
+Die erste feste Version ist `ghcr.io/smashzap-labs/inbox-cleanup:0.5.0`. Die Datei VERSION enthält die Startversion. Jeder weitere Commit auf der Hauptlinie von main erhöht die Patchnummer um eins. Bei mehreren Commits pro Push oder fehlgeschlagenen Builds können Nummern übersprungen werden. Für eine neue Versionsreihe VERSION beispielsweise auf 0.6.0 setzen. Ein erneuter Lauf überschreibt bereits veröffentlichte Versionsnummern nicht.
+
+Die veröffentlichte Version steht in der Zusammenfassung des erfolgreichen Actions-Laufs und in der Registry. Die Synology-Vorlagen bleiben auf 0.5.0 fixiert. Für ein Update im bestehenden Projekt die image-Zeile auf den gewünschten veröffentlichten Tag ändern und erneut bereitstellen. Portbindung, Umgebungsvariablen und Volume beibehalten. Wer dem jeweils neuesten Build folgen möchte, kann weiterhin latest verwenden.
 
 ## Synology Container Manager
 
