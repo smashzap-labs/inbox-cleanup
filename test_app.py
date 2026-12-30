@@ -420,3 +420,20 @@ class CookieTests(unittest.TestCase):
                 if allowed:
                     client.post('/logout')
                     self.assertEqual(client.get('/settings').status_code,401)
+
+class AccountTests(unittest.TestCase):
+    def test_password_minimum_and_confirmation(self):
+        for entries,error in [(['a'*7],'mindestens 8'),(['a'*8,'b'*8],'nicht überein')]:
+            with patch.object(a.getpass,'getpass',side_effect=entries), self.assertRaisesRegex(SystemExit,error):
+                a.add_user('short-test')
+        with a.db() as c:
+            self.assertIsNone(c.execute("SELECT name FROM users WHERE name='short-test'").fetchone())
+
+    def test_eight_characters_and_duplicate(self):
+        with patch.object(a.getpass,'getpass',return_value='a'*8):
+            a.add_user('eight-test')
+        with patch.object(a.getpass,'getpass',return_value='b'*12), self.assertRaisesRegex(SystemExit,'bereits'):
+            a.add_user('eight-test')
+        with a.db() as c:
+            salt,stored=c.execute("SELECT salt,hash FROM users WHERE name='eight-test'").fetchone()
+        self.assertEqual(stored,a.digest('a'*8,salt))

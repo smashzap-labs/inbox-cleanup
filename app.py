@@ -622,14 +622,25 @@ def save(req:Request,data:dict):
         raise HTTPException(503,'Datenbank nicht beschreibbar. Speicherplatz und Volume-Berechtigungen prüfen.')
     return {}
 
+MIN_PASSWORD_LENGTH = 8
+
+
+def add_user(name):
+    pw=getpass.getpass(f'Passwort (mind. {MIN_PASSWORD_LENGTH} Zeichen): ')
+    if len(pw)<MIN_PASSWORD_LENGTH:
+        sys.exit(f'Das Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen enthalten.')
+    if pw!=getpass.getpass('Wiederholen: '):
+        sys.exit('Die Passwörter stimmen nicht überein.')
+    salt=os.urandom(16)
+    with db() as c:
+        result=c.execute('INSERT INTO users VALUES(?,?,?,?,?) ON CONFLICT(name) DO NOTHING',
+                         (name,salt,digest(pw,salt),apply_profile(Config()).model_dump_json(),cipher.encrypt(b'{}')))
+        if not result.rowcount:
+            sys.exit('Dieses Konto existiert bereits. Das Passwort bleibt unverändert.')
+    print('Konto angelegt.')
+
+
 if __name__=='__main__':
     if len(sys.argv)!=3 or sys.argv[1]!='adduser' or not re.fullmatch(r'[\w.-]{1,48}',sys.argv[2]):
         sys.exit('python app.py adduser NAME')
-    pw=getpass.getpass('Passwort (mind. 12 Zeichen): ')
-    if len(pw)<12 or pw!=getpass.getpass('Wiederholen: '):
-        sys.exit('Passwort prüfen')
-    salt=os.urandom(16)
-    with db() as c:
-        c.execute('INSERT INTO users VALUES(?,?,?,?,?)',(sys.argv[2],salt,digest(pw,salt),
-                  apply_profile(Config()).model_dump_json(),cipher.encrypt(b'{}')))
-    print('Konto angelegt.')
+    add_user(sys.argv[2])

@@ -1,8 +1,110 @@
 # inbox-cleanup · MailGuard 0.5 Alpha
 
-connects via imap to e-mail servers and puts spam mails into spam folder based on individual criteria
+MailGuard prüft neue Nachrichten mehrerer IMAP-Postfächer, verschiebt Treffer in den Spamordner und sendet auf Wunsch einen gemeinsamen Tagesbericht.
 
 **Vibe coded · KI-gestützt entwickelt.** Experimenteller IMAP-Filter mit deutscher Weboberfläche für ein privates, vertrauenswürdiges Netzwerk. Kein unabhängiges Sicherheitsaudit. Zuerst mit einem Testpostfach und im Simulationsmodus betreiben.
+
+## Installation mit fertigem Docker-Image
+
+MailGuard ist für Linux auf AMD64 und ARM64 verfügbar. Docker lädt das passende Image aus der [GitHub Container Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Für die Installation auf der Synology brauchst du weder Git noch Web Station oder einen lokalen Build.
+
+**Du hast MailGuard schon eingerichtet?** Gehe direkt zu [Updates](#updates). Deine Benutzer und Einstellungen liegen im Volume `state`.
+
+### Zugriff wählen
+
+| Einsatz | Compose-Datei | Aufruf |
+|---|---|---|
+| Synology im privaten LAN | [compose.synology-lan.yaml](compose.synology-lan.yaml) | HTTP über die NAS-IP, z. B. `http://192.168.178.100:8098` |
+| Synology mit HTTPS-Reverse-Proxy | [compose.synology.yaml](compose.synology.yaml) | HTTPS über den eingerichteten Hostnamen |
+| Docker Desktop auf demselben PC | [compose.synology.yaml](compose.synology.yaml) | [http://localhost:8098](http://localhost:8098) |
+
+**HTTP im LAN** überträgt Anmeldedaten, Sitzung und eingegebene Postfachkennwörter unverschlüsselt. Beschränke TCP-Port 8098 auf vertrauenswürdige Geräte und richte keine Portweiterleitung im Router ein. Die IP-Bindung allein filtert keine Quelladressen. Für HTTPS bleibt das Secure-Attribut des Sitzungscookies aktiv.
+
+### Synology Container Manager
+
+1. Installiere **Container Manager** im Paket-Zentrum. Lege in der File Station einen eigenen Ordner an, etwa `docker/inbox-cleanup`.
+2. Öffne **Container Manager → Projekt → Erstellen**. Wähle den Namen `inbox-cleanup` und den angelegten Projektordner.
+3. Wähle als Quelle den Editor für `docker-compose.yml`. Für direkten LAN-Zugriff kopiere die folgende Vorlage hinein und ersetze **192.168.178.100** durch die feste LAN-Adresse deiner Synology. Alternativ kannst du die passende Datei aus der Tabelle als `docker-compose.yml` hochladen.
+4. Lass das Webportal über Web Station deaktiviert. Schließe den Assistenten ab und starte das Projekt. Der erste Start lädt das Image herunter. Prüfe unter **Container**, ob der Dienst läuft.
+5. Lege im laufenden Container das [erste Benutzerkonto](#benutzer-anlegen) an.
+
+```yaml
+# Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
+services:
+  mailguard:
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.1
+    restart: unless-stopped
+    environment:
+      SECURE_COOKIES: "false"
+    ports:
+      - "192.168.178.100:8098:8098"
+    volumes:
+      - state:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  state:
+```
+
+**Alternative mit HTTPS** – Verwende die Vorlage `compose.synology.yaml`. Sie bindet den Port an `127.0.0.1`. Richte in DSM unter **Systemsteuerung → Anmeldeportal → Erweitert → Reverse Proxy** eine HTTPS-Quelle mit internem Hostnamen und passendem Zertifikat ein. Das Ziel ist HTTP auf `127.0.0.1`, Port `8098`. Öffne den HTTPS-Hostnamen im Browser. Beschränke den Zugriff auf LAN oder VPN.
+
+### Docker Compose über das Terminal
+
+Speichere die gewählte Vorlage als `docker-compose.yml` in einem eigenen Ordner. Öffne dort ein Terminal. Verwende unter Windows Docker Desktop mit Linux-Containern.
+
+```sh
+docker compose pull
+docker compose up -d
+docker compose ps
+```
+
+### Benutzer anlegen
+
+MailGuard hat keine voreingestellten Zugangsdaten. Wähle **einen** der beiden Wege und ersetze `demo` durch deinen gewünschten Benutzernamen. Er darf 1 bis 48 Buchstaben, Ziffern, Punkte, Unterstriche oder Bindestriche enthalten.
+
+**In DSM** öffnest du unter **Container** den laufenden MailGuard-Container des Projekts. Öffne dessen Terminal und starte bei Bedarf eine Shell mit `/bin/sh`. Gib dort ein:
+
+```sh
+cd /app
+python app.py adduser demo
+```
+
+**Auf dem Docker-Host** führst du im Projektordner stattdessen diesen Befehl aus:
+
+```sh
+docker compose exec mailguard python app.py adduser demo
+```
+
+Gib das Passwort zweimal ein. Die Eingabe bleibt unsichtbar. Ab Version **0.5.1** sind mindestens **8 Zeichen** erforderlich. Version 0.5.0 verlangt noch 12. Verwende ein langes, einzigartiges Passwort. Sobald „Konto angelegt.“ erscheint, kannst du dich unter der gewählten Adresse anmelden. Wiederhole den Befehl mit einem anderen Namen für jeden weiteren Benutzer.
+
+### Passwörter verwalten
+
+- **MailGuard-Anmeldung** – Derzeit gibt es keine Funktion zum Ändern oder Zurücksetzen des lokalen Passworts. Ein erneuter Aufruf von `adduser` mit demselben Namen lässt das Konto unverändert. Bestehende Passwörter bleiben beim Update gültig.
+- **IMAP** – Ändere das Passwort beim Mailanbieter. Öffne danach in MailGuard **Postfächer → Bearbeiten**, trage das neue Passwort ein, klicke auf **Verbindung testen & übernehmen** und speichere die Änderungen.
+- **SMTP** – Aktualisiere das Kennwort separat im Passwortfeld unter **Tagesbericht** und speichere. Das gilt auch, wenn IMAP und SMTP beim Anbieter dasselbe Kennwort verwenden.
+
+### Erste Inbetriebnahme
+
+Neue Benutzer starten in der Simulation. Richte unter [Postfächer und Simulation](#postfächer-und-simulation) zunächst ein Testpostfach ein. Prüfe das Ergebnis von „Jetzt simulieren“ und die Anzeige „Letzte Prüfung“, bevor du auf Live umstellst. Die automatische Prüfung setzt beim ersten Zugriff einen Startpunkt. Sende die Testmail für den Live-Betrieb erst anschließend.
+
+## Updates
+
+Für ein Update von 0.5.0 auf 0.5.1 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
+
+```yaml
+image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.1
+```
+
+1. Wähle die gewünschte veröffentlichte Versionsnummer in der [Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Sichere deine Konfiguration vor dem Update.
+2. Öffne in DSM **Container Manager → Projekt → inbox-cleanup → Details → YAML-Konfigurationen**. Ersetze die bisherige Image-Zeile. Behalte den Projektnamen, alle Port- und Cookie-Einstellungen und insbesondere `state:/data` bei.
+3. Speichere und bestätige die erneute Bereitstellung. Docker lädt die fehlende Version und erstellt den Container neu. Ein bloßer Neustart übernimmt keine geänderte Image-Version. **Projekt und Volume nicht löschen oder bereinigen.**
+4. Prüfe den Image-Tag in den Containerdetails und melde dich erneut an. Benutzer und Regeln bleiben erhalten. Ein JSON-Import ist für das Update nicht erforderlich.
+
+Alternativ bearbeitest du die Compose-Datei auf dem Host und führst im selben Verzeichnis `docker compose pull` und `docker compose up -d` aus.
 
 ## Funktionsweise
 
@@ -42,7 +144,7 @@ Die 22 individuellen Regeln sind bewusst streng. Beispielsweise reichen .shop od
 | DNS | Nur eine DNS-Antwort NXDOMAIN ergibt Punkte. Der konfigurierte DNS-Resolver sieht angefragte Domains. Fehlende MX-Einträge oder Zeitüberschreitungen ergeben keine Punkte. |
 | Eigene Adresse | Eigene Adresse und bestätigtes DMARC-Fail. Ergänze bei separaten Logins und Aliasen die tatsächlichen Adressen. |
 
-**Vertrauenswürdiger Prüfserver** ist die Kennung vor dem ersten Semikolon im obersten Authentication-Results-Header (authserv-id). Nur setzen, wenn der Provider diesen Header zuverlässig selbst setzt und gefälschte Ergebnisse mit seiner Kennung entfernt. Ein passender Name allein genügt nicht als Nachweis. MailGuard übernimmt nur ein eindeutiges DMARC-Ergebnis mit zur Absenderdomain passendem header.from. DMARC bestätigt die Domain, nicht das einzelne Postfach. Ohne sichere Zuordnung das Feld leer lassen. Dann erfolgt weder eine automatische Freigabe über die Whitelist noch eine Wertung durch Regel 15.
+**Vertrauenswürdiger Prüfserver** ist die Kennung vor dem ersten Semikolon im obersten Authentication-Results-Header (authserv-id). Nur setzen, wenn der Provider diesen Header zuverlässig selbst setzt und gefälschte Ergebnisse mit seiner Kennung entfernt. Ein passender Name allein genügt nicht als Nachweis. MailGuard übernimmt nur ein eindeutiges DMARC-Ergebnis mit zur Absenderdomain passendem header.from. DMARC bestätigt die Domain, nicht das einzelne Postfach. Ohne sichere Zuordnung das Feld leer lassen. Dann erfolgt weder eine automatische Freigabe über die Whitelist noch eine Wertung für eine gefälschte eigene Adresse.
 
 ## Postfächer und Simulation
 
@@ -51,13 +153,36 @@ Die 22 individuellen Regeln sind bewusst streng. Beispielsweise reichen .shop od
 3. Unter „Simulation über alle Ordner“ 1 bis 500 Nachrichten je Konto wählen (Standard 50). „Jetzt simulieren“ prüft die neuesten Nachrichten aus allen lesbaren IMAP-Ordnern zusammen mit den aktuellen Formularregeln, auch vor dem Speichern. Alle Nachrichten erscheinen mit Ergebnis. Ein Klick zeigt Treffer, Einzelpunkte, Zwischensummen, offene Prüfungen und die abschließende Entscheidung. Der manuelle Durchlauf ändert keine Lesemarkierungen, verschiebt nichts und versendet keinen Bericht. Der gespeicherte Hintergrundmodus läuft weiter. Um Live-Verschiebungen zu stoppen, zuerst Simulation speichern.
 4. Zum dauerhaften Übernehmen der Anzahl „Änderungen speichern“ wählen. Fehler je Konto stehen unter „Letzte Prüfung“. Die Ansicht mit „Aktualisieren“ neu laden.
 
+Spamordner aus der IMAP-Liste wählen. IMAP über TLS auf 993, im Live-Modus ist MOVE erforderlich. Die Anzeige dekodiert IMAP-Ordnernamen in Modified UTF-7. Ein gültiges Spamziel vor Live-Betrieb im Bericht prüfen.
+
+SMTP optional auf Port 465 mit direktem TLS. Als Absender eine gültige E-Mail-Adresse eintragen. Für einen abweichenden Benutzernamen (etwa bei Host Europe) den optionalen SMTP-Login ausfüllen. Ohne Angabe verwendet MailGuard wie bisher die Absenderadresse zur Anmeldung. Nach Wechsel von Server oder Anmeldename das SMTP-Passwort erneut eingeben. Für Gmail ist derzeit ein unterstütztes App-Passwort erforderlich, kein OAuth. Konten ohne diese Möglichkeit sind noch nicht kompatibel. Siehe [Google-Hilfe](https://support.google.com/mail/answer/185833?hl=de).
+
 ### Auswahl der Nachrichten
 
 Die manuelle Simulation berücksichtigt auch Spam, Papierkorb, Archiv, Gesendet, Entwürfe und eigene Unterordner, sofern sie über IMAP sichtbar sind. Das Limit gilt für das gesamte Postfach. So liefert ein Konto mit leerem Posteingang weiterhin Ergebnisse. Pro Konto erscheint bei identischer Message-ID nur die neueste Kopie. Ohne Message-ID bleiben Nachrichten separat. Sortiert wird nach dem internen IMAP-Datum (INTERNALDATE), das beim Import oder Verschieben vom ursprünglichen Versanddatum abweichen kann.
 
 Die Anwendung liest nur Kopfzeilen und Datumsangaben. Für die Auswahl kann sie mehr Nachrichten abrufen als anschließend bewertet werden. Viele Ordner können den Test verlängern. Bei einem nicht lesbaren Ordner erscheint ein Hinweis. „Spam“ und „Kein Spam“ zeigen die Regelentscheidung. Der tatsächliche Ordner steht darunter. Der Hintergrunddienst prüft weiterhin nur neue Eingänge und liest Spam für den Tagesbericht.
 
-## Windows · Docker Desktop
+## Private Daten und Wiederherstellung
+
+„Gespeicherten Stand exportieren“ erzeugt pro Nutzer eine JSON-Datei mit Kontonamen, Servern, Ordnern, Adressen, Regeln, Betriebsart und Berichtsoptionen. **Die Datei enthält personenbezogene Daten und gehört ausschließlich in eine private Sicherung außerhalb von Git.** Keine Zugangspasswörter, Schlüssel, Sitzungen, Nachrichten oder Prüfstände. Niemals Geheimnisse in Regelnamen oder Suchtexte eintragen.
+
+Nach Neuinstallation Benutzer neu anlegen, anmelden, eigene JSON-Datei als Entwurf laden, alle Server und die Berichtsadresse prüfen, Kennwörter neu eingeben, Verbindungen testen und speichern. Der Import ersetzt die eigene Konfiguration und startet in Simulation mit neuen Prüfständen. Während des Ausfalls eingegangene Mails manuell prüfen.
+
+Das Docker-Volume state enthält die Datenbank und den lokalen Schlüssel. Passwörter sind mit Fernet verschlüsselt, der Schlüssel liegt im selben Volume. NAS-Administratoren mit Volume-Zugriff können die Daten lesen. Datenbank, Volume, Exporte, echte Testdaten und Logs niemals veröffentlichen. Die Git- und Docker-Listen lassen nur explizit freigegebene Dateien zu. Neue Quelltexte entsprechend ergänzen. Bei Updates denselben Projektnamen und das Volume behalten.
+
+## Entwicklung
+
+Python 3.12 mit Zeitzonendaten. In einer virtuellen Umgebung ausführen.
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest -v
+```
+
+Die Tests verwenden künstliche Daten und simulierte Mailserver. Docker-Build, Synology, echte IMAP-Server und Browser müssen vor Produktivbetrieb separat geprüft werden. Keine automatische Spamerkennung, keine OAuth-Anmeldung, keine verschachtelten Regelgruppen, keine Analyse von Mailinhalten und keine Statistik-Historie in dieser Alpha.
+
+### Lokaler Build mit Docker Desktop
 
 Linux-Container aktivieren. In PowerShell mit Git und Docker Desktop ausführen.
 
@@ -80,60 +205,4 @@ Nach der ersten Veröffentlichung in den Package settings die Sichtbarkeit prüf
 
 Die erste feste Version ist `ghcr.io/smashzap-labs/inbox-cleanup:0.5.0`. Die Datei VERSION enthält die Startversion. Jeder weitere Commit auf der Hauptlinie von main erhöht die Patchnummer um eins. Bei mehreren Commits pro Push oder fehlgeschlagenen Builds können Nummern übersprungen werden. Für eine neue Versionsreihe VERSION beispielsweise auf 0.6.0 setzen. Ein erneuter Lauf überschreibt bereits veröffentlichte Versionsnummern nicht.
 
-Die veröffentlichte Version steht in der Zusammenfassung des erfolgreichen Actions-Laufs und in der Registry. Die Synology-Vorlagen bleiben auf 0.5.0 fixiert. Für ein Update im bestehenden Projekt die image-Zeile auf den gewünschten veröffentlichten Tag ändern und erneut bereitstellen. Portbindung, Umgebungsvariablen und Volume beibehalten. Wer dem jeweils neuesten Build folgen möchte, kann weiterhin latest verwenden.
-
-## Synology Container Manager
-
-1. [compose.synology.yaml](https://raw.githubusercontent.com/smashzap-labs/inbox-cleanup/main/compose.synology.yaml) als docker-compose.yml speichern. Auf dem NAS sind weder Git noch ein lokaler Build nötig.
-2. Unter Projekt → Erstellen den Projektordner wählen, die YAML-Datei hochladen und starten. Bei vorhandener Installation im gleichen Projekt die YAML-Konfiguration aktualisieren und das Volume state behalten. Nicht das Projekt löschen. Für spätere Updates das aktuelle Image herunterladen und das Projekt damit neu bereitstellen. Ein Neustart allein lädt keine Updates. Alternativ per SSH im Projektordner mit der als docker-compose.yml gespeicherten Datei ausführen.
-
-   ```sh
-   docker compose pull
-   docker compose up -d
-   ```
-
-3. In der interaktiven Konsole des laufenden Containers im Verzeichnis /app für jeden Nutzer einmal `python app.py adduser NAME` aufrufen. NAME durch einen frei gewählten Login ersetzen. Alternativ vom Projektordner per SSH ausführen.
-
-   ```sh
-   docker compose exec mailguard python app.py adduser NAME
-   ```
-
-   Das Kennwort wird verdeckt abgefragt. Keine Kennwörter als Kommandozeilenargumente verwenden.
-4. DSM-Reverse-Proxy mit internem HTTPS-Host und gültigem Zertifikat auf HTTP 127.0.0.1 Port 8098 einrichten. Erreichbarkeit auf LAN oder VPN begrenzen. Keine Router-Portfreigabe. Die Standardkonfiguration verwendet Secure-Cookies und bindet nur an die Loopback-Adresse. Für direkten HTTP-Zugriff siehe die LAN-Variante unten.
-5. Anmelden, Postfächer und Regeln speichern. Spamordner aus der IMAP-Liste wählen. IMAP über TLS auf 993, im Live-Modus ist MOVE erforderlich. Die Anzeige dekodiert IMAP-Ordnernamen in Modified UTF-7. Ein gültiges Spamziel vor Live-Betrieb im Bericht prüfen.
-6. SMTP optional auf Port 465 mit direktem TLS. Als Absender eine gültige E-Mail-Adresse eintragen. Für einen abweichenden Benutzernamen (etwa bei Host Europe) den optionalen SMTP-Login ausfüllen. Ohne Angabe verwendet MailGuard wie bisher die Absenderadresse zur Anmeldung. Nach Wechsel von Server oder Anmeldename das SMTP-Passwort erneut eingeben. Für Gmail ist derzeit ein unterstütztes App-Passwort erforderlich, kein OAuth. Konten ohne diese Möglichkeit sind noch nicht kompatibel. Siehe [Google-Hilfe](https://support.google.com/mail/answer/185833?hl=de).
-7. Erste Prüfung abwarten, Status aktualisieren, eine harmlose Testmail mit eindeutigem Betreff schicken und die passende Testregel in der Simulation kontrollieren. Erst danach mit einer weiteren neuen Testmail Live prüfen. Im Fehlerfall Host, Zugangsdaten, Ordner und Serverunterstützung kontrollieren.
-
-## Private Daten und Wiederherstellung
-
-„Gespeicherten Stand exportieren“ erzeugt pro Nutzer eine JSON-Datei mit Kontonamen, Servern, Ordnern, Adressen, Regeln, Betriebsart und Berichtsoptionen. **Die Datei enthält personenbezogene Daten und gehört ausschließlich in eine private Sicherung außerhalb von Git.** Keine Zugangspasswörter, Schlüssel, Sitzungen, Nachrichten oder Prüfstände. Niemals Geheimnisse in Regelnamen oder Suchtexte eintragen.
-
-Nach Neuinstallation Benutzer neu anlegen, anmelden, eigene JSON-Datei als Entwurf laden, alle Server und die Berichtsadresse prüfen, Kennwörter neu eingeben, Verbindungen testen und speichern. Der Import ersetzt die eigene Konfiguration und startet in Simulation mit neuen Prüfständen. Während des Ausfalls eingegangene Mails manuell prüfen.
-
-Das Docker-Volume state enthält die Datenbank und den lokalen Schlüssel. Passwörter sind mit Fernet verschlüsselt, der Schlüssel liegt im selben Volume. NAS-Administratoren mit Volume-Zugriff können die Daten lesen. Datenbank, Volume, Exporte, echte Testdaten und Logs niemals veröffentlichen. Die Git- und Docker-Listen lassen nur explizit freigegebene Dateien zu. Neue Quelltexte entsprechend ergänzen. Bei Updates denselben Projektnamen und das Volume behalten.
-
-## Entwicklung
-
-Python 3.12 mit Zeitzonendaten. In einer virtuellen Umgebung ausführen.
-
-```sh
-python -m pip install -r requirements.txt
-python -m unittest -v
-```
-
-Die Tests verwenden künstliche Daten und simulierte Mailserver. Docker-Build, Synology, echte IMAP-Server und Browser müssen vor Produktivbetrieb separat geprüft werden. Keine automatische Spamerkennung, keine OAuth-Anmeldung, keine verschachtelten Regelgruppen, keine Analyse von Mailinhalten und keine Statistik-Historie in dieser Alpha.
-
-## Synology im privaten LAN ohne Reverse Proxy
-
-Die [LAN-Vorlage](compose.synology-lan.yaml) ist für den direkten Zugriff über HTTP gedacht. Vor dem Einsatz die Beispieladresse 192.168.178.100 durch die tatsächliche, möglichst feste IPv4-Adresse der Synology im Heimnetz ersetzen. Bei einem bestehenden Projekt die folgenden beiden Abschnitte unter `services.mailguard` in die bisherige YAML übernehmen. Die alte Portzuordnung ersetzen, alle übrigen Einstellungen und das Volume behalten.
-
-```yaml
-    environment:
-      SECURE_COOKIES: "false"
-    ports:
-      - "192.168.178.100:8098:8098"
-```
-
-Im Container Manager das aktuelle Image herunterladen und das bestehende Projekt mit der geänderten YAML neu bereitstellen. Aufruf im Browser über http://192.168.178.100:8098 mit der eigenen NAS-Adresse. Bei einem schon vorhandenen Secure-Cookie gegebenenfalls die Website-Daten für diesen Host löschen oder ein privates Fenster verwenden.
-
-HTTP überträgt Anmeldedaten, Sitzung und Eingaben inklusive Postfachkennwörtern unverschlüsselt. Zugriff auf TCP 8098 am Netzwerk auf vertrauenswürdige Geräte beschränken, keine Portweiterleitung einrichten. Die IP-Bindung allein filtert keine Quelladressen. Nur der explizite Wert `false` deaktiviert das Secure-Attribut. HttpOnly und SameSite=Strict bleiben gesetzt. Für HTTPS die ursprüngliche Loopback-Zuordnung wiederherstellen und SECURE_COOKIES entfernen.
+Die veröffentlichte Version steht in der Zusammenfassung des erfolgreichen Actions-Laufs und in der Registry. Die Synology-Vorlagen verwenden einen festen Tag. Für ein Update im bestehenden Projekt die image-Zeile auf den gewünschten veröffentlichten Tag ändern und erneut bereitstellen. Portbindung, Umgebungsvariablen und Volume beibehalten. Wer dem jeweils neuesten Build folgen möchte, kann weiterhin latest verwenden.
