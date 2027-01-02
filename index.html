@@ -284,7 +284,7 @@ function render(){
  e.oninput=()=>smtpKey=e.value
 }
 $('profile').onclick=()=>busy('Profil wird geladen …',async()=>{
- if(!confirm('Das Profil setzt die Schwelle auf 50, aktiviert acht feste Prüfungen und ergänzt fehlende individuelle Regeln. Die Endungen .shop und .email reichen bereits für Spam. Der Entwurf startet in Simulation. Übernehmen?'))return notice('Abgebrochen')
+ if(!confirm('Das Profil setzt die Schwelle auf 50, aktiviert alle elf festen Prüfungen inklusive DNS-Abfragen und ergänzt fehlende individuelle Regeln. Der Gmail-Vorfilter vergibt 40 Punkte. Bestimmte Instagram-Benachrichtigungen gelten direkt als Spam. Der Entwurf startet in Simulation. Übernehmen?'))return notice('Abgebrochen')
  const before=c.rules.length
  c=await api('profile',c)
  $('results').replaceChildren()

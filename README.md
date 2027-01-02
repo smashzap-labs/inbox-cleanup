@@ -32,7 +32,7 @@ MailGuard ist für Linux auf AMD64 und ARM64 verfügbar. Docker lädt das passen
 # Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
 services:
   mailguard:
-    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.3
     restart: unless-stopped
     environment:
       SECURE_COOKIES: "false"
@@ -134,10 +134,10 @@ Neue Benutzer starten in der Simulation. Richte unter [Postfächer und Simulatio
 
 ## Updates
 
-Für ein Update von 0.5.1 auf 0.5.2 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
+Für ein Update von 0.5.2 auf 0.5.3 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
 
 ```yaml
-image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
+image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.3
 ```
 
 1. Wähle die gewünschte veröffentlichte Versionsnummer in der [Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Sichere deine Konfiguration vor dem Update.
@@ -170,9 +170,9 @@ Die Listen prüfen die vollständige Absenderadresse ohne Anzeigenamen. `*@examp
 
 ### Allgemeines Regelprofil
 
-Unter **Regeln → Regelprofil übernehmen** das mitgelieferte Profil in den aktuellen Entwurf laden. Anschließend simulieren und bei Bedarf speichern. Bestehende individuelle Regeln mit gleichem Namen bleiben erhalten, fehlende werden angehängt. Die Anwendung ergänzt eigene Domainlisten um die Profilwerte. Sie setzt den Grenzwert auf 50 und aktiviert die acht im Profil enthaltenen festen Prüfungen mit ihren Profilwerten. Sonstige Prüfungen, Postfächer und Zugangsdaten bleiben erhalten. Bis zum Speichern gilt im Hintergrund der bisherige Modus.
+Unter **Regeln → Regelprofil übernehmen** das mitgelieferte Profil in den aktuellen Entwurf laden. Anschließend simulieren und bei Bedarf speichern. Bestehende individuelle Regeln mit gleichem Namen bleiben erhalten, fehlende werden angehängt. Die Anwendung ergänzt eigene Domainlisten um die Profilwerte. Sie setzt den Grenzwert auf 50 und aktiviert alle elf festen Prüfungen mit ihren Profilwerten. Dazu gehören 176 geschützte Domains für den Ähnlichkeitsvergleich und DNS-Abfragen der Absenderdomains. Eigene Adressen, Whitelist, Blacklist, Postfächer und Zugangsdaten bleiben erhalten. Bis zum Speichern gilt im Hintergrund der bisherige Modus.
 
-Die 22 individuellen Regeln sind bewusst streng. Beispielsweise reichen .shop oder .email als Domainendung bereits für 50 Punkte. Prüfe deshalb erwünschte Shop-Mails und Newsletter. Das allgemeine Profil enthält keine persönlichen Empfänger- oder Antwortadressen.
+Das Profil enthält 26 individuelle Regeln. Der Gmail-Vorfilter vergibt 40 Punkte für „@gmail.com“ oder „@googlemail.com“ im From-Feld. Damit reichen 10 weitere Punkte für Spam. Auch Endungen wie .shop und .email bringen jeweils 40 Punkte. Die Regel „Insta Social Media Accounts“ stuft bestimmte Instagram-Empfehlungen und Rückblicke direkt als Spam ein. Prüfe diese Treffer vor dem Live-Betrieb in der Simulation. Persönliche Adressen sind im Profil nicht hinterlegt.
 
 | Filter | Konfiguration |
 |---|---|

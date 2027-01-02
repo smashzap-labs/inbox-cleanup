@@ -331,8 +331,8 @@ class ProfileTests(unittest.TestCase):
         cfg=a.apply_profile(old)
         self.assertEqual(cfg.threshold,50)
         self.assertTrue(cfg.simulation)
-        self.assertEqual(len(cfg.rules),22)
-        self.assertEqual(sum(r.enabled for r in cfg.fixed.values()),8)
+        self.assertEqual(len(cfg.rules),26)
+        self.assertEqual(sum(r.enabled for r in cfg.fixed.values()),11)
         self.assertTrue({'example','shop'}<=set(cfg.fixed['suffix'].values))
         cfg.rules[0].enabled=False
         self.assertEqual(a.apply_profile(cfg),cfg)
@@ -341,7 +341,29 @@ class ProfileTests(unittest.TestCase):
         for rule in cfg.rules:
             self.assertFalse(rule.account)
             for cond in rule.conditions:
-                self.assertNotIn('@',cond.value[1:])
+                if '@' in cond.value[1:]:
+                    self.assertIn(cond.value,{
+                        'follow-suggestions@mail.instagram.com','posts-recap@mail.instagram.com',
+                        'posts-recaps@mail.instagram.com','stories-recap@mail.instagram.com'})
+        self.assertFalse(cfg.fixed['self'].values)
+        self.assertFalse(cfg.boxes)
+        self.assertFalse(cfg.whitelist.entries)
+        self.assertFalse(cfg.blacklist.entries)
+
+    def test_public_defaults(self):
+        cfg=a.apply_profile(a.Config())
+        protected=cfg.fixed['similar']
+        self.assertEqual(len(set(protected.values)),176)
+        self.assertIn('outlook.com',protected.values)
+        self.assertEqual((protected.points,protected.sensitivity),(40,50))
+        self.assertEqual(cfg.fixed['suffix'].points,40)
+        self.assertEqual(cfg.fixed['digits'].points,25)
+        self.assertEqual(cfg.fixed['random'].sensitivity,60)
+        self.assertEqual(cfg.fixed['unicode'].points,50)
+        self.assertEqual(cfg.fixed['missing'].points,40)
+        self.assertEqual(cfg.fixed['self'].points,50)
+        cfg.fixed['self'].values=['alias@example.org']
+        self.assertEqual(a.apply_profile(cfg).fixed['self'].values,['alias@example.org'])
 
     def test_host_europe(self):
         box=a.Box(host='imap.example.invalid',login='example',spam='Junk')

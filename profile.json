@@ -11,7 +11,7 @@
     },
     "suffix": {
       "enabled": true,
-      "points": 50,
+      "points": 40,
       "sensitivity": 50,
       "values": [
         "shop",
@@ -28,14 +28,14 @@
     },
     "digits": {
       "enabled": true,
-      "points": 15,
+      "points": 25,
       "sensitivity": 70,
       "values": []
     },
     "random": {
       "enabled": true,
       "points": 20,
-      "sensitivity": 75,
+      "sensitivity": 60,
       "values": []
     },
     "hyphens": {
@@ -56,18 +56,245 @@
         "temp-mail.org"
       ]
     },
+    "similar": {
+      "enabled": true,
+      "points": 40,
+      "sensitivity": 50,
+      "values": [
+        "outlook.com",
+        "outlook.de",
+        "hotmail.com",
+        "hotmail.de",
+        "live.com",
+        "live.de",
+        "microsoft.com",
+        "microsoft.de",
+        "microsoftonline.com",
+        "office.com",
+        "office365.com",
+        "windows.com",
+        "onedrive.com",
+        "sharepoint.com",
+        "gmail.com",
+        "googlemail.com",
+        "google.com",
+        "google.de",
+        "googleapis.com",
+        "youtube.com",
+        "icloud.com",
+        "apple.com",
+        "apple.de",
+        "me.com",
+        "gmx.de",
+        "gmx.net",
+        "gmx.com",
+        "web.de",
+        "mail.com",
+        "yahoo.com",
+        "yahoo.de",
+        "t-online.de",
+        "telekom.de",
+        "telekom.com",
+        "vodafone.de",
+        "o2online.de",
+        "1und1.de",
+        "ionos.de",
+        "ionos.com",
+        "hosteurope.de",
+        "strato.de",
+        "hetzner.com",
+        "hetzner.de",
+        "all-inkl.com",
+        "synology.com",
+        "synology.me",
+        "amazon.de",
+        "amazon.com",
+        "amazonaws.com",
+        "ebay.de",
+        "ebay.com",
+        "kleinanzeigen.de",
+        "otto.de",
+        "zalando.de",
+        "mediamarkt.de",
+        "saturn.de",
+        "kaufland.de",
+        "lidl.de",
+        "aldi.de",
+        "aldi-nord.de",
+        "aldi-sued.de",
+        "edeka.de",
+        "rewe.de",
+        "ikea.com",
+        "shopify.com",
+        "etsy.com",
+        "temu.com",
+        "aliexpress.com",
+        "paypal.com",
+        "paypal.de",
+        "klarna.com",
+        "klarna.de",
+        "stripe.com",
+        "sumup.com",
+        "sumup.de",
+        "americanexpress.com",
+        "mastercard.com",
+        "visa.com",
+        "visa.de",
+        "sparkasse.de",
+        "dsgv.de",
+        "volksbank.de",
+        "vr.de",
+        "deutsche-bank.de",
+        "commerzbank.de",
+        "comdirect.de",
+        "postbank.de",
+        "dkb.de",
+        "ing.de",
+        "ing-diba.de",
+        "consorsbank.de",
+        "santander.de",
+        "hanseaticbank.de",
+        "targobank.de",
+        "n26.com",
+        "revolut.com",
+        "trade-republic.com",
+        "traderepublic.com",
+        "scalable.capital",
+        "coinbase.com",
+        "binance.com",
+        "dhl.de",
+        "dhl.com",
+        "deutschepost.de",
+        "deutschepost.com",
+        "post.de",
+        "myhermes.de",
+        "hermesworld.com",
+        "dpd.de",
+        "dpd.com",
+        "gls-group.com",
+        "gls-pakete.de",
+        "ups.com",
+        "fedex.com",
+        "netflix.com",
+        "spotify.com",
+        "disneyplus.com",
+        "sky.de",
+        "wowtv.de",
+        "dazn.com",
+        "facebook.com",
+        "facebookmail.com",
+        "instagram.com",
+        "whatsapp.com",
+        "meta.com",
+        "linkedin.com",
+        "xing.com",
+        "tiktok.com",
+        "twitter.com",
+        "discord.com",
+        "dropbox.com",
+        "adobe.com",
+        "adobe.de",
+        "canva.com",
+        "github.com",
+        "gitlab.com",
+        "docker.com",
+        "openai.com",
+        "chatgpt.com",
+        "zoom.us",
+        "teamviewer.com",
+        "atlassian.com",
+        "booking.com",
+        "airbnb.de",
+        "airbnb.com",
+        "bahn.de",
+        "deutschebahn.com",
+        "lufthansa.com",
+        "ryanair.com",
+        "check24.de",
+        "verivox.de",
+        "adac.de",
+        "allianz.de",
+        "huk.de",
+        "huk24.de",
+        "axa.de",
+        "ergo.de",
+        "signal-iduna.de",
+        "aok.de",
+        "tk.de",
+        "barmer.de",
+        "dak.de",
+        "doctolib.de",
+        "doctolib.com",
+        "elster.de",
+        "finanzamt.de",
+        "bund.de",
+        "bundesregierung.de",
+        "arbeitsagentur.de",
+        "deutsche-rentenversicherung.de",
+        "zoll.de",
+        "polizei.de",
+        "bka.de",
+        "bsi.bund.de",
+        "ihk.de",
+        "rundfunkbeitrag.de"
+      ]
+    },
     "unicode": {
       "enabled": true,
-      "points": 25,
+      "points": 50,
+      "sensitivity": 50,
+      "values": []
+    },
+    "missing": {
+      "enabled": true,
+      "points": 40,
+      "sensitivity": 50,
+      "values": []
+    },
+    "self": {
+      "enabled": true,
+      "points": 50,
       "sensitivity": 50,
       "values": []
     },
     "hosteurope": {
       "enabled": true,
-      "points": 1
+      "points": 1,
+      "sensitivity": 50,
+      "values": []
     }
   },
   "rules": [
+    {
+      "enabled": true,
+      "name": "Insta Social Media Accounts",
+      "account": "",
+      "mode": "eine",
+      "action": "Spam",
+      "points": 0,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "follow-suggestions@mail.instagram.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "posts-recap@mail.instagram.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "posts-recaps@mail.instagram.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "stories-recap@mail.instagram.com"
+        }
+      ]
+    },
     {
       "enabled": true,
       "name": "MK · Liste mit Antwort an gmail.com",
@@ -249,7 +476,7 @@
         {
           "field": "From",
           "op": "enthält",
-          "value": "\u00ad"
+          "value": "\xad"
         },
         {
           "field": "From",
@@ -274,7 +501,7 @@
         {
           "field": "Subject",
           "op": "enthält",
-          "value": "\u00ad"
+          "value": "\xad"
         },
         {
           "field": "Subject",
@@ -570,6 +797,41 @@
     },
     {
       "enabled": true,
+      "name": "MK · Kampagnen-Domains",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@tsbos.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@xnhxnl.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@seocomplete-services.de"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@fasak.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@gmkm3e.com"
+        }
+      ]
+    },
+    {
+      "enabled": true,
       "name": "MK · Werbeaktionen",
       "account": "",
       "mode": "eine",
@@ -715,6 +977,26 @@
           "field": "From",
           "op": "enthält",
           "value": "_Wego6"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "MK · Listen mit Antwort an Newsletter-Dienst",
+      "account": "",
+      "mode": "alle",
+      "action": "Punkte",
+      "points": 50,
+      "conditions": [
+        {
+          "field": "List-Id",
+          "op": "enthält",
+          "value": "<"
+        },
+        {
+          "field": "Reply-To",
+          "op": "enthält",
+          "value": "@bbcremscheid.de"
         }
       ]
     },
@@ -870,6 +1152,26 @@
           "field": "From",
           "op": "enthält nicht",
           "value": "elster.de"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "name": "Gmail Vorfilter",
+      "account": "",
+      "mode": "eine",
+      "action": "Punkte",
+      "points": 40,
+      "conditions": [
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@gmail.com"
+        },
+        {
+          "field": "From",
+          "op": "enthält",
+          "value": "@googlemail.com"
         }
       ]
     }

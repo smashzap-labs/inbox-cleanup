@@ -1,7 +1,7 @@
 # Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
 services:
   mailguard:
-    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.2
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.3
     restart: unless-stopped
     environment:
       SECURE_COOKIES: "false"
