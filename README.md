@@ -32,7 +32,7 @@ MailGuard ist für Linux auf AMD64 und ARM64 verfügbar. Docker lädt das passen
 # Nur für ein vertrauenswürdiges LAN. Beispiel-IP durch die LAN-IP des NAS ersetzen.
 services:
   mailguard:
-    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.3
+    image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.4
     restart: unless-stopped
     environment:
       SECURE_COOKIES: "false"
@@ -134,10 +134,10 @@ Neue Benutzer starten in der Simulation. Richte unter [Postfächer und Simulatio
 
 ## Updates
 
-Für ein Update von 0.5.2 auf 0.5.3 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
+Für ein Update von 0.5.2 auf 0.5.4 änderst du im **bestehenden Projekt** nur die Image-Zeile unter `services.mailguard`:
 
 ```yaml
-image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.3
+image: ghcr.io/smashzap-labs/inbox-cleanup:0.5.4
 ```
 
 1. Wähle die gewünschte veröffentlichte Versionsnummer in der [Registry](https://github.com/users/smashzap-labs/packages/container/package/inbox-cleanup). Sichere deine Konfiguration vor dem Update.

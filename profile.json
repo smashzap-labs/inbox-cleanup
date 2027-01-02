@@ -476,7 +476,7 @@
         {
           "field": "From",
           "op": "enthält",
-          "value": "\xad"
+          "value": "\u00ad"
         },
         {
           "field": "From",
@@ -501,7 +501,7 @@
         {
           "field": "Subject",
           "op": "enthält",
-          "value": "\xad"
+          "value": "\u00ad"
         },
         {
           "field": "Subject",
